@@ -15,6 +15,7 @@ import { apiRequest, HttpError } from "@/lib/queryClient";
 import { addTrackedOrder } from "@/lib/orderCookies";
 import { OrderStatusBanner } from "@/components/OrderStatusBanner";
 import type { Menu, DrinkAvailability } from "@shared/validation";
+import { GUEST_NAME_MAX, ORDER_COMMENTS_MAX } from "@shared/validation";
 import { Home, Wine, Sparkles, Glasses, Check, Flame, Snowflake, ThermometerSun, Share2, QrCode, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { BrandedQRCode } from "@/components/BrandedQRCode";
@@ -506,7 +507,7 @@ export default function MenuDetail() {
                 placeholder="e.g., Alex"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
-                maxLength={80}
+                maxLength={GUEST_NAME_MAX}
                 autoComplete="given-name"
                 enterKeyHint="next"
               />
@@ -542,7 +543,7 @@ export default function MenuDetail() {
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
                 rows={3}
-                maxLength={500}
+                maxLength={ORDER_COMMENTS_MAX}
                 className="resize-none"
               />
             </div>

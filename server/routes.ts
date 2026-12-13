@@ -487,7 +487,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // the drink record when missing. Built once at registration to avoid
   // rebuilding the schema on every request.
   const publicOrderCreateSchema = orderCreateSchema.extend({
-    menuId: z.string().optional(),
+    menuId: orderCreateSchema.shape.menuId.optional(),
   });
 
   // In-memory order placement log keyed by client IP. Stores timestamps of
