@@ -69,10 +69,32 @@ export const drinkBulkUpdateSchema = z.object({
 
 export const drinkIngredientSchema = createSelectSchema(drinkIngredients);
 
+// Caps on what a guest can send to the public POST /api/orders. They match
+// the maxLength on the guest order form (menu-detail.tsx) and the limits the
+// bartender's edit form already enforces (orderDetailsUpdateSchema).
+export const GUEST_NAME_MAX = 80;
+export const ORDER_COMMENTS_MAX = 500;
+export const ID_MAX = 64;
+
+// Ids are UUIDs (36 chars); the ceiling stops arbitrarily long strings from
+// reaching the database on public endpoints without assuming a format.
+const idString = z.string().min(1).max(ID_MAX);
+
 export const orderCreateSchema = insertOrderSchema
   .extend({
-    guestName: z.string().min(1).optional(),
-    comments: z.string().optional(),
+    drinkId: idString,
+    menuId: idString,
+    // Trimmed; a blank name is treated as "no name given".
+    guestName: z
+      .string()
+      .trim()
+      .max(GUEST_NAME_MAX, `Name must be ${GUEST_NAME_MAX} characters or fewer`)
+      .transform((value) => (value === "" ? undefined : value))
+      .optional(),
+    comments: z
+      .string()
+      .max(ORDER_COMMENTS_MAX, `Notes must be ${ORDER_COMMENTS_MAX} characters or fewer`)
+      .optional(),
     asMocktail: z.boolean().optional(),
   })
   .strict();
@@ -85,8 +107,8 @@ export const orderStatusUpdateSchema = z.object({
 // at least one must be present (refined below).
 export const orderDetailsUpdateSchema = z
   .object({
-    guestName: z.string().max(80).nullable(),
-    comments: z.string().max(500).nullable(),
+    guestName: z.string().max(GUEST_NAME_MAX).nullable(),
+    comments: z.string().max(ORDER_COMMENTS_MAX).nullable(),
     asMocktail: z.boolean(),
   })
   .partial()
@@ -106,7 +128,7 @@ export const orderIdsQuerySchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     )
-    .pipe(z.array(z.string().min(1)).min(1).max(50, "too many ids")),
+    .pipe(z.array(idString).min(1).max(50, "too many ids")),
 });
 
 export const orderBatchUpdateSchema = z.object({
