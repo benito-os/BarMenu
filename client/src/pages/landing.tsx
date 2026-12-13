@@ -7,7 +7,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SplashScreen, useSplashScreen } from "@/components/SplashScreen";
 import { useSettings } from "@/hooks/useSettings";
 import type { Menu } from "@shared/validation";
-import heroImage from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.png";
+import heroAvif from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.avif";
+import heroWebp from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.webp";
+import heroJpeg from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.jpg";
 import { Calendar, Sparkles, RefreshCw } from "lucide-react";
 
 export default function Landing() {
@@ -33,13 +35,22 @@ export default function Landing() {
       />
       {/* Hero Section */}
       <div className="relative h-[60vh] w-full overflow-hidden">
-        <img
-          src={heroImage}
-          alt="Craft cocktails at Bar Flores"
-          className="absolute inset-0 w-full h-full object-cover"
-          decoding="async"
-          fetchPriority="high"
-        />
+        {/* AVIF first, then WebP, then JPEG for anything older. width/height
+            are the image's intrinsic size so the browser reserves the box
+            before it loads; the classes still stretch it to cover the hero. */}
+        <picture>
+          <source srcSet={heroAvif} type="image/avif" />
+          <source srcSet={heroWebp} type="image/webp" />
+          <img
+            src={heroJpeg}
+            alt="Craft cocktails at Bar Flores"
+            className="absolute inset-0 w-full h-full object-cover"
+            width={1408}
+            height={768}
+            decoding="async"
+            fetchPriority="high"
+          />
+        </picture>
         {/* Dark gradient overlay */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/50 to-black/70" />
         
