@@ -197,6 +197,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/menus/:slug/full - A menu and its active drinks in one answer.
+  // The guest menu page needs both; fetching them separately cost a second
+  // round trip that could not start until the first finished.
+  app.get("/api/menus/:slug/full", async (req, res) => {
+    try {
+      const params = validate(menuSlugSchema, req.params, res, "Invalid menu slug");
+      if (!params) return;
+      const menu = await storage.getMenuBySlug(params.slug);
+
+      if (!menu) {
+        return res.status(404).json({ error: "Menu not found" });
+      }
+
+      const drinks = await storage.getDrinksWithAvailability(menu.id, false);
+      res.json({ menu, drinks });
+    } catch (error) {
+      console.error("Error fetching menu with drinks:", error);
+      res.status(500).json({ error: "Failed to fetch menu" });
+    }
+  });
+
   // POST /api/menus - Create new menu
   app.post("/api/menus", requireAuth, async (req, res) => {
     try {

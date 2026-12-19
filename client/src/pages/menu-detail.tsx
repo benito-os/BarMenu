@@ -52,33 +52,31 @@ export default function MenuDetail() {
   const [asMocktail, setAsMocktail] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
 
+  // One request for the menu and its drinks (was two, the second waiting on
+  // the first). The app-wide default is "never stale, never refetch"; a guest
+  // menu needs to notice a drink that was 86'd after the page loaded, so this
+  // query goes stale after 30 s and refetches when the phone comes back to it.
   const {
-    data: menu,
-    isLoading: menuLoading,
+    data: menuData,
+    isLoading,
     isError: menuError,
     error: menuErrorObj,
     refetch: refetchMenu,
-  } = useQuery<Menu>({
-    queryKey: ["/api/menus", slug],
+  } = useQuery<{ menu: Menu; drinks: DrinkAvailability[] }>({
+    queryKey: ["/api/menus", slug, "full"],
     enabled: !!slug,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
-
-  const {
-    data: drinks,
-    isLoading: drinksLoading,
-    isError: drinksError,
-    refetch: refetchDrinks,
-  } = useQuery<DrinkAvailability[]>({
-    queryKey: [`/api/drinks?menuId=${menu?.id}`],
-    enabled: !!menu?.id,
-  });
+  const menu = menuData?.menu;
+  const drinks = menuData?.drinks;
 
   // A 404 is a real "menu not found"; anything else (network, 5xx) is a
   // load failure the guest can retry. Keep the two apart so bar wifi
   // dropping out never reads as "this menu does not exist".
   const menuMissing =
     menuError && menuErrorObj instanceof HttpError && menuErrorObj.status === 404;
-  const loadFailed = (menuError && !menuMissing) || drinksError;
+  const loadFailed = menuError && !menuMissing;
 
   const orderMutation = useMutation({
     mutationFn: async ({ 
@@ -138,6 +136,9 @@ export default function MenuDetail() {
         description: orderErrorMessage(error),
         variant: "destructive",
       });
+      // A rejected order usually means the drink was 86'd or ran out since
+      // the page loaded; reload so the menu shows it.
+      if (error instanceof HttpError && error.status === 400) refetchMenu();
     },
   });
 
@@ -176,7 +177,6 @@ export default function MenuDetail() {
       ]
     : allDrinkSections.sort();
 
-  const isLoading = menuLoading || drinksLoading;
 
   if (!slug) {
     return (
@@ -275,10 +275,7 @@ export default function MenuDetail() {
             <Button
               variant="outline"
               className="min-h-11"
-              onClick={() => {
-                if (menuError) refetchMenu();
-                if (drinksError) refetchDrinks();
-              }}
+              onClick={() => refetchMenu()}
               data-testid="button-retry-menu"
             >
               <RefreshCw className="w-4 h-4 mr-2" />
