@@ -4,6 +4,7 @@
  * tested without either.
  */
 import express, { type Express } from "express";
+import fs from "fs";
 import path from "path";
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -69,12 +70,18 @@ export function mountStatic(app: Express, distPath: string): void {
     }),
   );
 
+  // The shell is read once at start-up and served from memory: the build does
+  // not change while the process runs, and the fallback is the most-hit route
+  // (every page load and every client-side route), so it should not touch
+  // the disk per request. Express adds an ETag, so revalidation is a 304.
+  const shell = fs.readFileSync(path.resolve(distPath, "index.html"));
+
   app.use("*", (req, res) => {
     res.setHeader("Cache-Control", NO_CACHE);
     if (isAssetPath(req.originalUrl.split("?")[0])) {
       res.status(404).type("text/plain").send("Not found");
       return;
     }
-    res.sendFile(path.resolve(distPath, "index.html"));
+    res.type("html").send(shell);
   });
 }

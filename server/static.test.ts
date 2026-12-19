@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import compression from "compression";
 import express from "express";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
-import type { Server } from "http";
+import { get as httpGet, type Server } from "http";
 import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import path from "path";
@@ -100,6 +100,22 @@ describe("mountStatic", () => {
       expect(res.headers.get("cache-control")).toBe("no-cache");
       expect(await res.text()).toContain("<title>shell</title>");
     }
+  });
+
+  it("revalidates the shell with a 304 when it has not changed", async () => {
+    const first = await get("/");
+    const etag = first.headers.get("etag");
+    expect(etag).toBeTruthy();
+    expect(first.headers.get("content-type")).toMatch(/^text\/html/);
+    // http.get, not fetch: fetch adds "Cache-Control: no-cache" to any request
+    // that carries If-None-Match, which (correctly) forces a full answer.
+    const status = await new Promise<number>((resolve, reject) => {
+      httpGet(base + "/dashboard", { headers: { "if-none-match": etag! } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      }).on("error", reject);
+    });
+    expect(status).toBe(304);
   });
 
   it("does not cache or compress unhashed images", async () => {
