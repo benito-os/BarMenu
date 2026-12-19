@@ -4,7 +4,9 @@ import connectPgSimple from "connect-pg-simple";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { pool } from "./db";
+import compression from "compression";
 import { securityHeaders } from "./security-headers";
+import { shouldCompress } from "./static";
 
 const app = express();
 app.disable("x-powered-by");
@@ -15,6 +17,15 @@ app.set("trust proxy", 1);
 
 // Security headers first, so every answer carries them (server/security-headers.ts).
 app.use(securityHeaders());
+
+// Compress text answers (HTML, JS, CSS, JSON) over 1 KB. Images and fonts are
+// already compressed, so the filter skips them.
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (req, res) => shouldCompress(res.getHeader("Content-Type")) && compression.filter(req, res),
+  }),
+);
 
 declare module 'http' {
   interface IncomingMessage {
