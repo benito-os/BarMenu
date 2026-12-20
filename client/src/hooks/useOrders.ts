@@ -41,16 +41,21 @@ export function useOrders(enabled = true) {
 
   const batchUpdateMutation = useMutation({
     mutationFn: async ({ orderIds, status }: { orderIds: string[]; status: string }) => {
-      return apiRequest("POST", "/api/orders/batch", { orderIds, status });
+      const response = await apiRequest("POST", "/api/orders/batch", { orderIds, status });
+      return (await response.json()) as { updated: number; skipped?: number };
     },
-    onSuccess: (_, variables) => {
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/orders/queue"] });
       if (variables.status === "served") {
         queryClient.invalidateQueries({ queryKey: ["/api/analytics"] });
       }
       toast({
         title: "Orders Updated",
-        description: `${variables.orderIds.length} orders marked as ${variables.status === "in_progress" ? "in progress" : "served"}`,
+        // The server's count, not the number selected: an order that was
+        // cancelled or served in the meantime is skipped, not overwritten.
+        description:
+          `${result.updated} orders marked as ${variables.status === "in_progress" ? "in progress" : "served"}` +
+          (result.skipped ? `. ${result.skipped} had already changed and were left as they are` : ""),
       });
     },
   });

@@ -1,0 +1,142 @@
+// PATCH /api/orders/:id and POST /api/orders/batch over a real socket, with
+// storage mocked (no database). The signed-in bartender is a stand-in that
+// sets req.session.isAuthenticated, which is all the auth gate reads.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "http";
+import type { AddressInfo } from "net";
+
+const storage = vi.hoisted(() => ({
+  getOrderById: vi.fn(),
+  updateOrderStatus: vi.fn(),
+  batchUpdateOrderStatus: vi.fn(),
+}));
+
+vi.mock("./storage", () => ({ storage }));
+vi.mock("./replit_integrations/object_storage", () => ({
+  registerObjectStorageRoutes: () => {},
+}));
+
+let server: Server;
+let base: string;
+const AS_BARTENDER = { "x-test-bartender": "1" };
+
+const send = (method: string, path: string, body: unknown, headers: Record<string, string> = AS_BARTENDER) =>
+  fetch(base + path, {
+    method,
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
+beforeAll(async () => {
+  const { registerRoutes } = await import("./routes");
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).session = { isAuthenticated: req.headers["x-test-bartender"] === "1" };
+    next();
+  });
+  server = await registerRoutes(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  storage.updateOrderStatus.mockImplementation(async (id, status) => ({ id, status }));
+});
+
+describe("PATCH /api/orders/:id", () => {
+  it("needs a signed-in bartender", async () => {
+    const res = await send("PATCH", "/api/orders/o1", { status: "in_progress" }, {});
+    expect(res.status).toBe(401);
+    expect(storage.updateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["requested", "in_progress"],
+    ["requested", "cancelled"],
+    ["in_progress", "served"],
+    ["in_progress", "cancelled"],
+  ])("allows %s -> %s", async (from, to) => {
+    storage.getOrderById.mockResolvedValue({ id: "o1", status: from });
+    const res = await send("PATCH", "/api/orders/o1", { status: to });
+    expect(res.status).toBe(200);
+    expect(storage.updateOrderStatus.mock.calls[0].slice(0, 2)).toEqual(["o1", to]);
+  });
+
+  it("stamps a completion time only when serving", async () => {
+    storage.getOrderById.mockResolvedValue({ id: "o1", status: "in_progress" });
+    await send("PATCH", "/api/orders/o1", { status: "served" });
+    expect(storage.updateOrderStatus.mock.calls[0][2]).toBeInstanceOf(Date);
+
+    storage.getOrderById.mockResolvedValue({ id: "o2", status: "requested" });
+    await send("PATCH", "/api/orders/o2", { status: "in_progress" });
+    expect(storage.updateOrderStatus.mock.calls[1][2]).toBeUndefined();
+  });
+
+  it.each([
+    ["requested", "served", ["in_progress", "cancelled"]],
+    ["in_progress", "requested", ["served", "cancelled"]],
+    ["served", "in_progress", []],
+    ["served", "cancelled", []],
+    ["cancelled", "served", []],
+    ["cancelled", "requested", []],
+  ])("refuses %s -> %s and says what is allowed", async (from, to, allowed) => {
+    storage.getOrderById.mockResolvedValue({ id: "o1", status: from });
+    const res = await send("PATCH", "/api/orders/o1", { status: to });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: `Invalid status transition from ${from} to ${to}`,
+      allowedTransitions: allowed,
+    });
+    expect(storage.updateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an unknown order and 400 for an unknown status", async () => {
+    storage.getOrderById.mockResolvedValue(undefined);
+    expect((await send("PATCH", "/api/orders/nope", { status: "served" })).status).toBe(404);
+    expect((await send("PATCH", "/api/orders/o1", { status: "done" })).status).toBe(400);
+    expect(storage.updateOrderStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/orders/batch", () => {
+  it("needs a signed-in bartender", async () => {
+    const res = await send("POST", "/api/orders/batch", { orderIds: ["o1"], status: "served" }, {});
+    expect(res.status).toBe(401);
+    expect(storage.batchUpdateOrderStatus).not.toHaveBeenCalled();
+  });
+
+  it("reports how many orders moved and how many were skipped", async () => {
+    // Three selected; one was cancelled since the queue last refreshed, so
+    // storage moves two.
+    storage.batchUpdateOrderStatus.mockResolvedValue(2);
+    const res = await send("POST", "/api/orders/batch", { orderIds: ["o1", "o2", "o3"], status: "served" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ updated: 2, skipped: 1 });
+    expect(storage.batchUpdateOrderStatus).toHaveBeenCalledWith(["o1", "o2", "o3"], "served");
+  });
+
+  it("counts a repeated id once", async () => {
+    storage.batchUpdateOrderStatus.mockResolvedValue(1);
+    const res = await send("POST", "/api/orders/batch", { orderIds: ["o1", "o1"], status: "in_progress" });
+    expect(await res.json()).toEqual({ updated: 1, skipped: 0 });
+    expect(storage.batchUpdateOrderStatus).toHaveBeenCalledWith(["o1"], "in_progress");
+  });
+
+  it.each([
+    ["cancelling in bulk", { orderIds: ["o1"], status: "cancelled" }],
+    ["moving back to requested", { orderIds: ["o1"], status: "requested" }],
+    ["an empty selection", { orderIds: [], status: "served" }],
+    ["a missing status", { orderIds: ["o1"] }],
+  ])("refuses %s", async (_label, body) => {
+    const res = await send("POST", "/api/orders/batch", body);
+    expect(res.status).toBe(400);
+    expect(storage.batchUpdateOrderStatus).not.toHaveBeenCalled();
+  });
+});
