@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, HttpError } from "@/lib/queryClient";
+import { guestMenuQueryOptions, shouldRefetchMenuAfterOrderError } from "@/lib/guestMenu";
 import { addTrackedOrder } from "@/lib/orderCookies";
 import { OrderStatusBanner } from "@/components/OrderStatusBanner";
 import type { Menu, DrinkAvailability } from "@shared/validation";
@@ -52,10 +53,8 @@ export default function MenuDetail() {
   const [asMocktail, setAsMocktail] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
 
-  // One request for the menu and its drinks (was two, the second waiting on
-  // the first). The app-wide default is "never stale, never refetch"; a guest
-  // menu needs to notice a drink that was 86'd after the page loaded, so this
-  // query goes stale after 30 s and refetches when the phone comes back to it.
+  // One request for the menu and its drinks. Freshness rules (stale after
+  // 30 s, refetch on focus) live in lib/guestMenu.ts, where they are tested.
   const {
     data: menuData,
     isLoading,
@@ -63,10 +62,7 @@ export default function MenuDetail() {
     error: menuErrorObj,
     refetch: refetchMenu,
   } = useQuery<{ menu: Menu; drinks: DrinkAvailability[] }>({
-    queryKey: ["/api/menus", slug, "full"],
-    enabled: !!slug,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
+    ...guestMenuQueryOptions(slug),
   });
   const menu = menuData?.menu;
   const drinks = menuData?.drinks;
@@ -136,9 +132,7 @@ export default function MenuDetail() {
         description: orderErrorMessage(error),
         variant: "destructive",
       });
-      // A rejected order usually means the drink was 86'd or ran out since
-      // the page loaded; reload so the menu shows it.
-      if (error instanceof HttpError && error.status === 400) refetchMenu();
+      if (shouldRefetchMenuAfterOrderError(error)) refetchMenu();
     },
   });
 
