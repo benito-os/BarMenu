@@ -17,6 +17,9 @@ export function toCSVRow(values: unknown[]): string {
   return values.map(escapeCSV).join(",");
 }
 
+/** Same ceiling as csvImportSchema in shared/validation. */
+export const MAX_CSV_CHARS = 2_000_000;
+
 export interface ParsedCSV {
   headers: string[];
   rows: string[][];
@@ -39,6 +42,19 @@ export interface ParsedCSV {
  *   some headers is removed.
  */
 export function parseCSV(csvText: string): ParsedCSV {
+  // The import routes already cap the payload (csvImportSchema), but this
+  // function walks the text one character at a time, so it enforces its own
+  // bound and does not rely on every caller having checked.
+  if (typeof csvText !== "string") {
+    return { headers: [], rows: [], error: "The CSV must be sent as text." };
+  }
+  if (csvText.length > MAX_CSV_CHARS) {
+    return {
+      headers: [],
+      rows: [],
+      error: `The CSV is larger than ${MAX_CSV_CHARS / 1_000_000} MB. Split it into smaller files and import them one at a time.`,
+    };
+  }
   const text = csvText.charCodeAt(0) === 0xfeff ? csvText.slice(1) : csvText;
 
   const records: string[][] = [];

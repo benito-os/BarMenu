@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeCSV, parseCSV, rowToObject, toCSVRow } from "./csv";
+import { MAX_CSV_CHARS, escapeCSV, parseCSV, rowToObject, toCSVRow } from "./csv";
 
 describe("escapeCSV / toCSVRow", () => {
   it("leaves plain values alone and turns null/undefined into empty", () => {
@@ -71,6 +71,12 @@ describe("parseCSV", () => {
     const parsed = parseCSV('name,recipe\nMartini,"gin\nvermouth\nNegroni,equal parts');
     expect(parsed.error).toMatch(/quote opened on line 2 is never closed/);
     expect(parsed.error).toMatch(/Add the closing "/);
+  });
+
+  it("refuses text over the size limit, and anything that is not text", () => {
+    expect(parseCSV("a,b\n" + "x".repeat(MAX_CSV_CHARS)).error).toMatch(/larger than 2 MB/);
+    expect(parseCSV("a\n" + "x".repeat(MAX_CSV_CHARS - 2)).error).toBeUndefined();
+    expect(parseCSV({ length: 1e12 } as unknown as string).error).toMatch(/must be sent as text/);
   });
 
   it("round-trips what the exporter writes", () => {
