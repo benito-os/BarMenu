@@ -5,7 +5,6 @@
 // DatabaseStorage (isMakeable, createOrder's refusals), so no database is used.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
-import session from "express-session";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { StorageError } from "./errors";
@@ -55,15 +54,18 @@ vi.mock("./replit_integrations/object_storage", () => ({
   registerObjectStorageRoutes: () => {},
 }));
 
-const PASSWORD = "test-only-password";
 let server: Server;
 let base: string;
-let adminCookie = "";
 
-const json = (method: string, path: string, body?: unknown, cookie = "") =>
+// Stands in for a signed-in bartender. The routes' auth gate only reads
+// req.session.isAuthenticated, so the test sets that directly instead of
+// running a cookie session (login itself is not what this file tests).
+const AS_BARTENDER = { "x-test-bartender": "1" };
+
+const json = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    headers: { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -75,21 +77,16 @@ const guestMenu = async () => {
 };
 
 beforeAll(async () => {
-  // Read once when the routes register, so it must be set before the import.
-  process.env.DASHBOARD_PASSWORD = PASSWORD;
   const { registerRoutes } = await import("./routes");
   const app = express();
   app.use(express.json());
-  // Default in-memory session store: enough for one test process.
-  app.use(session({ secret: "test-only-secret", resave: false, saveUninitialized: false }));
+  app.use((req, _res, next) => {
+    (req as any).session = { isAuthenticated: req.headers["x-test-bartender"] === "1" };
+    next();
+  });
   server = await registerRoutes(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  const login = await json("POST", "/api/auth/login", { username: "admin", password: PASSWORD });
-  expect(login.status).toBe(200);
-  adminCookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
-  expect(adminCookie).toMatch(/^connect\.sid=/);
 });
 
 afterAll(async () => {
@@ -116,22 +113,22 @@ describe("guest menu payload", () => {
 });
 
 describe("86 a drink while a guest has the menu open", () => {
-  it("only the signed-in bartender can 86 a drink", async () => {
+  it("only a signed-in bartender can 86 a drink", async () => {
     const res = await json("PATCH", "/api/drinks/d1", { isOutOfStock: true });
     expect(res.status).toBe(401);
     expect((await guestMenu())["Orchard Manhattan"].isOutOfStock).toBe(false);
   });
 
   it("the next guest menu load shows the drink out of stock, and restocking brings it back", async () => {
-    expect((await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, adminCookie)).status).toBe(200);
+    expect((await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, AS_BARTENDER)).status).toBe(200);
     expect((await guestMenu())["Orchard Manhattan"]).toMatchObject({ isOutOfStock: true, isMakeable: false });
 
-    expect((await json("PATCH", "/api/drinks/d1", { isOutOfStock: false }, adminCookie)).status).toBe(200);
+    expect((await json("PATCH", "/api/drinks/d1", { isOutOfStock: false }, AS_BARTENDER)).status).toBe(200);
     expect((await guestMenu())["Orchard Manhattan"]).toMatchObject({ isOutOfStock: false, isMakeable: true });
   });
 
   it("an order placed from a stale menu is refused with a 400 the guest page can act on", async () => {
-    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, adminCookie);
+    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, AS_BARTENDER);
 
     const res = await json("POST", "/api/orders", { drinkId: "d1", menuId: "menu-1", guestName: "Alex" });
 
@@ -142,8 +139,8 @@ describe("86 a drink while a guest has the menu open", () => {
   });
 
   it("the same order goes through once the drink is restocked", async () => {
-    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, adminCookie);
-    await json("PATCH", "/api/drinks/d1", { isOutOfStock: false }, adminCookie);
+    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, AS_BARTENDER);
+    await json("PATCH", "/api/drinks/d1", { isOutOfStock: false }, AS_BARTENDER);
 
     const res = await json("POST", "/api/orders", { drinkId: "d1", menuId: "menu-1", guestName: "Alex" });
 
@@ -155,7 +152,7 @@ describe("86 a drink while a guest has the menu open", () => {
 
   it("86ing one drink leaves the others orderable", async () => {
     state.drinks[1].missingIngredients = [];
-    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, adminCookie);
+    await json("PATCH", "/api/drinks/d1", { isOutOfStock: true }, AS_BARTENDER);
 
     const menu = await guestMenu();
     expect(menu["Pear Sour"].isMakeable).toBe(true);
