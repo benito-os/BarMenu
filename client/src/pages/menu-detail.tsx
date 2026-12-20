@@ -18,7 +18,7 @@ import { OrderStatusBanner } from "@/components/OrderStatusBanner";
 import type { Menu, DrinkAvailability } from "@shared/validation";
 import { GUEST_NAME_MAX, ORDER_COMMENTS_MAX } from "@shared/validation";
 import { Home, Wine, Sparkles, Glasses, Check, Flame, Snowflake, ThermometerSun, Share2, QrCode, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { BrandedQRCode } from "@/components/BrandedQRCode";
 
 /**
@@ -48,6 +48,11 @@ export default function MenuDetail() {
   const [orderedDrinks, setOrderedDrinks] = useState<Set<string>>(new Set());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedDrinkId, setSelectedDrinkId] = useState<string | null>(null);
+  // What opened each dialog. Radix only returns focus on close to a
+  // <DialogTrigger>, and these dialogs are opened from state, so without this
+  // a keyboard user is dropped at the top of the page when a dialog closes.
+  const orderOpenerRef = useRef<HTMLElement | null>(null);
+  const shareOpenerRef = useRef<HTMLElement | null>(null);
   const [guestName, setGuestName] = useState("");
   const [comments, setComments] = useState("");
   const [asMocktail, setAsMocktail] = useState(false);
@@ -136,7 +141,8 @@ export default function MenuDetail() {
     },
   });
 
-  const handleOrderClick = (drinkId: string) => {
+  const handleOrderClick = (drinkId: string, opener: HTMLElement) => {
+    orderOpenerRef.current = opener;
     setSelectedDrinkId(drinkId);
     setDialogOpen(true);
   };
@@ -199,16 +205,14 @@ export default function MenuDetail() {
       <header className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-b">
         <div className="max-w-6xl mx-auto px-6 py-4">
           <div className="flex items-center justify-between gap-4">
-            <Link href="/">
-              <Button 
-                variant="ghost" 
-                size="sm"
-                data-testid="button-back-home"
-              >
-                <Home className="w-4 h-4 mr-2" />
+            {/* asChild: the link itself is styled as the button. A <button>
+                inside an <a> is two tab stops for one control. */}
+            <Button variant="ghost" size="sm" className="min-h-11" asChild>
+              <Link href="/" data-testid="button-back-home">
+                <Home className="w-4 h-4 mr-2" aria-hidden="true" />
                 Home
-              </Button>
-            </Link>
+              </Link>
+            </Button>
             {menu && (
               <h1 
                 className="text-xl md:text-2xl font-bold text-foreground truncate flex-1 text-center"
@@ -220,17 +224,24 @@ export default function MenuDetail() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setQrDialogOpen(true)}
+              className="min-h-11"
+              onClick={(event) => {
+                shareOpenerRef.current = event.currentTarget;
+                setQrDialogOpen(true);
+              }}
               aria-label={menu ? `Share ${menu.name}` : "Share this menu"}
               data-testid="button-share-menu"
             >
-              <Share2 className="w-4 h-4 mr-2" />
+              <Share2 className="w-4 h-4 mr-2" aria-hidden="true" />
               Share
             </Button>
           </div>
         </div>
       </header>
 
+      {/* Everything below the header is the page's main content, so screen
+          reader users can jump past the header in one step. */}
+      <main>
       {/* Hero Image Section */}
       {menu?.heroImageUrl && (
         <div className="relative h-64 md:h-96 w-full overflow-hidden">
@@ -423,21 +434,31 @@ export default function MenuDetail() {
                             {/* min-h-11 = 44px: the one action a guest takes
                                 on this page, so it gets a full thumb target. */}
                             <Button
-                              className="w-full min-h-11 text-base"
-                              onClick={() => handleOrderClick(drink.id)}
-                              disabled={orderMutation.isPending || isOrdered || isUnavailable}
+                              className={`w-full min-h-11 text-base ${isOrdered ? "opacity-50 cursor-default" : ""}`}
+                              onClick={(event) => {
+                                if (!isOrdered) handleOrderClick(drink.id, event.currentTarget);
+                              }}
+                              // An ordered drink is aria-disabled, not disabled:
+                              // focus returns to this button when the order
+                              // dialog closes, and a disabled button cannot
+                              // take it (focus would drop to the page top).
+                              disabled={orderMutation.isPending || (isUnavailable && !isOrdered)}
+                              aria-disabled={isOrdered || undefined}
+                              // The accessible name starts with the visible
+                              // text, so voice control ("tap Request This
+                              // Drink") and screen readers agree (WCAG 2.5.3).
                               aria-label={
                                 isOrdered
-                                  ? `${drink.name} ordered`
+                                  ? `Ordered: ${drink.name}`
                                   : isUnavailable
-                                    ? `${drink.name} unavailable`
-                                    : `Request ${drink.name}`
+                                    ? `Unavailable: ${drink.name}`
+                                    : `Request This Drink: ${drink.name}`
                               }
                               data-testid={`button-order-${drink.id}`}
                             >
                               {isOrdered ? (
                                 <>
-                                  <Check className="w-4 h-4 mr-2" />
+                                  <Check className="w-4 h-4 mr-2" aria-hidden="true" />
                                   Ordered
                                 </>
                               ) : isUnavailable ? (
@@ -479,10 +500,18 @@ export default function MenuDetail() {
           </div>
         )}
       </div>
+      </main>
 
       {/* Guest Name Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent data-testid="dialog-guest-name" className="max-w-md">
+        <DialogContent
+          data-testid="dialog-guest-name"
+          className="max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            orderOpenerRef.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Complete Your Order</DialogTitle>
             <DialogDescription>
@@ -568,7 +597,14 @@ export default function MenuDetail() {
 
       {/* Share QR Code Dialog */}
       <Dialog open={qrDialogOpen} onOpenChange={setQrDialogOpen}>
-        <DialogContent data-testid="dialog-share-qr" className="max-w-md">
+        <DialogContent
+          data-testid="dialog-share-qr"
+          className="max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            shareOpenerRef.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <QrCode className="w-5 h-5" />

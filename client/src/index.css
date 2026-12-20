@@ -18,26 +18,31 @@
   --sidebar: 0 0% 96%;
   --sidebar-foreground: 0 0% 9%;
   --sidebar-border: 0 0% 93%;
-  --sidebar-primary: 24 88% 42%;
+  --sidebar-primary: 24 88% 38%;
   --sidebar-primary-foreground: 24 20% 98%;
   --sidebar-accent: 24 8% 92%;
   --sidebar-accent-foreground: 0 0% 9%;
-  --sidebar-ring: 24 88% 42%;
+  --sidebar-ring: 24 88% 38%;
   --popover: 0 0% 94%;
   --popover-foreground: 0 0% 9%;
   --popover-border: 0 0% 91%;
-  --primary: 24 88% 42%;
+  /* 38% lightness, not 42%: white text on the primary button was 4.1:1 at
+     42% and needs 4.5:1 (WCAG 1.4.3). 38% gives 4.9:1. */
+  --primary: 24 88% 38%;
   --primary-foreground: 24 20% 98%;
   --secondary: 24 6% 90%;
   --secondary-foreground: 0 0% 9%;
   --muted: 24 5% 92%;
-  --muted-foreground: 0 0% 45%;
+  /* 40%, not 45%: secondary text sits on tinted surfaces (the order status
+     banner, per-menu backgrounds) where 45% fell to 3.9:1. 40% keeps 4.7:1
+     on the palest of them and 5.7:1 on white. */
+  --muted-foreground: 0 0% 40%;
   --accent: 24 8% 94%;
   --accent-foreground: 0 0% 9%;
   --destructive: 0 84% 48%;
   --destructive-foreground: 0 20% 98%;
   --input: 0 0% 75%;
-  --ring: 24 88% 42%;
+  --ring: 24 88% 38%;
 
   /* Semantic status palette. One source of truth for the queue badges,
      OrderStatusBanner, settings threshold previews, inventory levels. Each
