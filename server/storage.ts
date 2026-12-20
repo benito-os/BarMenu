@@ -22,7 +22,7 @@ import {
 import { db } from "./db";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
-import { StorageError } from "./errors";
+import { StorageError, isUniqueViolation } from "./errors";
 
 export interface IStorage {
   // Menu operations
@@ -84,6 +84,16 @@ export interface IStorage {
   updateSettings(data: Partial<InsertSettings>): Promise<Settings>;
 }
 
+// The menus.slug column is unique. Two menus cannot share a URL, so a clash
+// is the owner's to fix, not a server fault: turn it into a 409 that says so.
+function slugTakenOr(error: unknown, slug: string | undefined): unknown {
+  if (!isUniqueViolation(error, "menus_slug_unique")) return error;
+  return new StorageError(
+    `Another menu already uses the slug "${slug ?? ""}". Choose a different slug.`,
+    { status: 409, code: "MENU_SLUG_TAKEN", context: { slug } },
+  );
+}
+
 export class DatabaseStorage implements IStorage {
   async getAllMenus(): Promise<Menu[]> {
     return await db.select().from(menus).orderBy(sql`${menus.createdAt} DESC`);
@@ -95,13 +105,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createMenu(insertMenu: InsertMenu): Promise<Menu> {
-    const [menu] = await db.insert(menus).values(insertMenu).returning();
-    return menu;
+    try {
+      const [menu] = await db.insert(menus).values(insertMenu).returning();
+      return menu;
+    } catch (error) {
+      throw slugTakenOr(error, insertMenu.slug);
+    }
   }
 
   async updateMenu(id: string, data: Partial<Menu>): Promise<Menu | undefined> {
-    const [menu] = await db.update(menus).set(data).where(eq(menus.id, id)).returning();
-    return menu || undefined;
+    try {
+      const [menu] = await db.update(menus).set(data).where(eq(menus.id, id)).returning();
+      return menu || undefined;
+    } catch (error) {
+      throw slugTakenOr(error, data.slug);
+    }
   }
 
   async deleteMenu(id: string): Promise<void> {

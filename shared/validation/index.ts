@@ -17,8 +17,24 @@ export const drinkSchema = createSelectSchema(drinks);
 export const ingredientSchema = createSelectSchema(ingredients);
 export const orderSchema = createSelectSchema(orders);
 
-export const menuCreateSchema = insertMenuSchema.strict();
-export const menuUpdateSchema = menuCreateSchema
+// The slug is the last part of the menu's address (/menu/<slug>). Only what
+// would make the menu unreachable is refused: an empty slug, or one holding
+// "/", "?" or "#", which the browser reads as path, query or fragment.
+// Spaces and capitals still work, so existing menus are not affected.
+export const menuSlugField = z
+  .string()
+  .trim()
+  .min(1, "Slug is required. It is the last part of the menu's address.")
+  .max(80, "Slug must be 80 characters or fewer")
+  .regex(/^[^/?#]+$/, 'Slug cannot contain "/", "?" or "#". Use letters, numbers and hyphens.');
+
+const menuFields = insertMenuSchema.extend({
+  slug: menuSlugField,
+  name: z.string().trim().min(1, "Menu name is required"),
+});
+
+export const menuCreateSchema = menuFields.strict();
+export const menuUpdateSchema = menuFields
   .partial()
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
