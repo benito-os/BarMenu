@@ -6,7 +6,8 @@ export type StorageErrorCode =
   | "DRINK_INGREDIENTS_UNAVAILABLE"
   | "ORDER_INSERT_FAILED"
   | "DRINK_UPDATE_MISMATCH"
-  | "DRINK_DELETE_MISMATCH";
+  | "DRINK_DELETE_MISMATCH"
+  | "MENU_SLUG_TAKEN";
 
 export class StorageError extends Error {
   constructor(
@@ -24,4 +25,22 @@ export class StorageError extends Error {
 
 export function isStorageError(error: unknown): error is StorageError {
   return error instanceof StorageError;
+}
+
+/**
+ * True when a database error is a unique-constraint violation (Postgres
+ * SQLSTATE 23505). Drizzle wraps the driver's error and keeps the original
+ * in `cause`, so both levels are checked. Pass `constraint` to match one
+ * constraint by name.
+ */
+export function isUniqueViolation(error: unknown, constraint?: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 3 && current && typeof current === "object"; depth++) {
+    const candidate = current as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (candidate.code === "23505") {
+      return constraint === undefined || candidate.constraint === constraint;
+    }
+    current = candidate.cause;
+  }
+  return false;
 }

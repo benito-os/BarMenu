@@ -228,6 +228,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const menu = await storage.createMenu(validatedData);
       res.status(201).json(menu);
     } catch (error) {
+      // A slug another menu already uses is a 409 with a message the owner
+      // can act on, not a 500.
+      const mapped = mapStorageError(error);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error creating menu:", error);
       res.status(500).json({ error: "Failed to create menu" });
     }
@@ -247,6 +251,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(menu);
     } catch (error) {
+      // A slug another menu already uses is a 409 with a message the owner
+      // can act on, not a 500.
+      const mapped = mapStorageError(error);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error updating menu:", error);
       res.status(500).json({ error: "Failed to update menu" });
     }

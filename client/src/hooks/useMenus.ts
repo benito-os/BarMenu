@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { apiErrorMessage } from "@/lib/apiError";
 import type { Menu, InsertMenu } from "@shared/validation";
 import { useMemo } from "react";
 
@@ -31,7 +32,7 @@ export function useMenus(enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to create menu",
+        description: apiErrorMessage(error, "Failed to create menu"),
         variant: "destructive",
       });
     },
@@ -66,7 +67,7 @@ export function useMenus(enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to update menu",
+        description: apiErrorMessage(error, "Failed to update menu"),
         variant: "destructive",
       });
     },
@@ -86,7 +87,7 @@ export function useMenus(enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to delete menu",
+        description: apiErrorMessage(error, "Failed to delete menu"),
         variant: "destructive",
       });
     },
@@ -107,7 +108,7 @@ export function useMenus(enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: error.message || "Failed to duplicate menu",
+        description: apiErrorMessage(error, "Failed to duplicate menu"),
         variant: "destructive",
       });
     },
