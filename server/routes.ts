@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { isStorageError } from "./errors";
 import { storage } from "./storage";
+import { allowedTransitions, canTransition } from "@shared/orderStatus";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import {
   analyticsQuerySchema,
@@ -704,19 +705,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Order not found" });
       }
       
-      // Validate status transitions to enforce workflow
-      const validTransitions: Record<string, string[]> = {
-        "requested": ["in_progress", "cancelled"],
-        "in_progress": ["served", "cancelled"],
-        "served": [], // Final state
-        "cancelled": [], // Final state
-      };
-      
-      const allowedStatuses = validTransitions[currentOrder.status] || [];
-      if (!allowedStatuses.includes(body.status)) {
+      // Validate status transitions to enforce workflow (shared/orderStatus.ts)
+      if (!canTransition(currentOrder.status, body.status)) {
         return res.status(400).json({
           error: `Invalid status transition from ${currentOrder.status} to ${body.status}`,
-          allowedTransitions: allowedStatuses
+          allowedTransitions: allowedTransitions(currentOrder.status),
         });
       }
 
@@ -744,11 +737,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       );
       if (!payload) return;
 
-      const count = await storage.batchUpdateOrderStatus(
-        payload.orderIds,
-        payload.status,
-      );
-      res.json({ updated: count });
+      // The storage call only moves orders whose current status allows it
+      // (same workflow as the single-order route), so an order that was
+      // cancelled or served since the bartender's screen last refreshed is
+      // left alone and reported as skipped.
+      const orderIds = Array.from(new Set(payload.orderIds));
+      const updated = await storage.batchUpdateOrderStatus(orderIds, payload.status);
+      res.json({ updated, skipped: orderIds.length - updated });
     } catch (error) {
       console.error("Error batch updating orders:", error);
       res.status(500).json({ error: "Failed to batch update orders" });

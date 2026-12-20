@@ -22,6 +22,7 @@ import {
 import { db } from "./db";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
+import { statusesThatCanBecome } from "@shared/orderStatus";
 import { StorageError } from "./errors";
 
 export interface IStorage {
@@ -546,20 +547,26 @@ export class DatabaseStorage implements IStorage {
     return order || undefined;
   }
 
+  // Moves only the orders whose current status allows the change (the same
+  // workflow the single-order route enforces) and returns how many actually
+  // moved. The status check is part of the UPDATE itself, so an order that is
+  // cancelled or served a moment before this runs cannot be overwritten.
   async batchUpdateOrderStatus(orderIds: string[], status: string): Promise<number> {
-    if (orderIds.length === 0) return 0;
-    
+    const from = statusesThatCanBecome(status);
+    if (orderIds.length === 0 || from.length === 0) return 0;
+
     const updateData: any = { status };
     if (status === "served") {
       updateData.completedAt = new Date();
     }
-    
-    const result = await db
+
+    const updated = await db
       .update(orders)
       .set(updateData)
-      .where(inArray(orders.id, orderIds));
-    
-    return orderIds.length;
+      .where(and(inArray(orders.id, orderIds), inArray(orders.status, from)))
+      .returning({ id: orders.id });
+
+    return updated.length;
   }
 
   async deleteServedOrders(): Promise<number> {
