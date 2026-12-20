@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { isStorageError } from "./errors";
 import { storage } from "./storage";
+import { parseCSV, rowToObject, toCSVRow } from "./csv";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import {
   analyticsQuerySchema,
@@ -817,21 +818,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ============ EXPORT ENDPOINTS ============
   
-  // Helper to escape CSV field values
-  const escapeCSV = (value: unknown): string => {
-    if (value === null || value === undefined) return "";
-    const str = String(value);
-    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  // Helper to convert array to CSV row
-  const toCSVRow = (values: unknown[]): string => {
-    return values.map(escapeCSV).join(",");
-  };
-
+  // CSV reading and writing live in server/csv.ts.
   // GET /api/export/menus - Export all menus as CSV
   app.get("/api/export/menus", requireAuth, async (req, res) => {
     try {
@@ -984,50 +971,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ============ IMPORT ENDPOINTS ============
   
-  // Helper to parse CSV
-  const parseCSV = (csvText: string): { headers: string[]; rows: string[][] } => {
-    const lines = csvText.split(/\r?\n/).filter(line => line.trim());
-    if (lines.length === 0) return { headers: [], rows: [] };
-    
-    const parseRow = (line: string): string[] => {
-      const result: string[] = [];
-      let current = "";
-      let inQuotes = false;
-      
-      for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (char === '"') {
-          if (inQuotes && line[i + 1] === '"') {
-            current += '"';
-            i++;
-          } else {
-            inQuotes = !inQuotes;
-          }
-        } else if (char === "," && !inQuotes) {
-          result.push(current.trim());
-          current = "";
-        } else {
-          current += char;
-        }
-      }
-      result.push(current.trim());
-      return result;
-    };
-    
-    const headers = parseRow(lines[0]).map(h => h.replace(" (REQUIRED)", "").trim());
-    const rows = lines.slice(1).map(parseRow);
-    return { headers, rows };
-  };
-
-  // Helper to convert row to object based on headers
-  const rowToObject = (headers: string[], row: string[]): Record<string, string> => {
-    const obj: Record<string, string> = {};
-    headers.forEach((header, index) => {
-      obj[header] = row[index] || "";
-    });
-    return obj;
-  };
-
   // Validate the import payload (size limit via zod) and parse the CSV.
   // Also enforces a row cap so a multi-million-row CSV can't tie up the loop.
   const parseImportPayload = (
@@ -1038,6 +981,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!payload) return undefined;
 
     const parsed = parseCSV(payload.csv);
+    if (parsed.error) {
+      res.status(400).json({ error: parsed.error });
+      return undefined;
+    }
     if (parsed.rows.length > MAX_CSV_ROWS) {
       res.status(400).json({
         error: `CSV exceeds row limit of ${MAX_CSV_ROWS}`,
