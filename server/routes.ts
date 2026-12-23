@@ -1,5 +1,6 @@
 import type { Express, Response } from "express";
 import { createServer, type Server } from "http";
+import { createOrderLimiter, rateLimitKey } from "./order-rate-limit";
 import { timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
@@ -521,24 +522,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     menuId: orderCreateSchema.shape.menuId.optional(),
   });
 
-  // In-memory order placement log keyed by client IP. Stores timestamps of
-  // recent successful orders so the rate-limit middleware can count
-  // requests in the rolling window. Cleaned up opportunistically on each
-  // hit and via a periodic sweep below.
-  const orderHitsByIp = new Map<string, number[]>();
-  const RATE_WINDOW_MS = 60 * 60 * 1000;
-
-  // Periodically prune IPs that haven't ordered in over an hour. Prevents
-  // unbounded growth from drive-by traffic. Interval is unref'd so it
-  // doesn't block process exit.
-  setInterval(() => {
-    const cutoff = Date.now() - RATE_WINDOW_MS;
-    Array.from(orderHitsByIp.entries()).forEach(([ip, hits]) => {
-      const fresh = hits.filter((t: number) => t > cutoff);
-      if (fresh.length === 0) orderHitsByIp.delete(ip);
-      else orderHitsByIp.set(ip, fresh);
-    });
-  }, 5 * 60 * 1000).unref?.();
+  // Guest order rate limit (rules and reasons in server/order-rate-limit.ts).
+  // In memory and per instance. The sweep keeps the table small between
+  // requests; the interval is unref'd so it doesn't block process exit.
+  const orderLimiter = createOrderLimiter();
+  setInterval(() => orderLimiter.prune(), 5 * 60 * 1000).unref?.();
 
   // Tiny TTL cache around storage.getSettings so the rate limit can read
   // its threshold per request without hammering Postgres.
@@ -555,26 +543,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // POST /api/orders - Create new order (guest requests drink)
   app.post("/api/orders", async (req, res) => {
+    // Set once the limit has been read; a no-op until then.
+    let refused = () => {};
     try {
-      // Per-IP rate limit. orderRateLimitPerHour = 0 disables.
+      // Per-network rate limit. orderRateLimitPerHour = 0 disables.
       const currentSettings = await getCachedSettings();
       const limit = currentSettings.orderRateLimitPerHour;
-      if (limit > 0) {
-        const ip = req.ip ?? req.socket.remoteAddress ?? "unknown";
-        const now = Date.now();
-        const cutoff = now - RATE_WINDOW_MS;
-        const hits = (orderHitsByIp.get(ip) ?? []).filter((t) => t > cutoff);
-        if (hits.length >= limit) {
-          return res.status(429).json({
-            error: `Too many orders from this device in the last hour. Try again later.`,
-            retryAfterSeconds: Math.ceil((hits[0] + RATE_WINDOW_MS - now) / 1000),
-          });
-        }
-        // Record this attempt — even if validation fails below, the request
-        // counts. Otherwise an attacker could send invalid bodies forever.
-        hits.push(now);
-        orderHitsByIp.set(ip, hits);
+      const limitKey = rateLimitKey(req.ip ?? req.socket.remoteAddress);
+      const decision = orderLimiter.check(limitKey, limit);
+      if (!decision.allowed) {
+        return res.status(429).json({
+          error: `Too many orders from this device in the last hour. Try again later.`,
+          retryAfterSeconds: decision.retryAfterSeconds,
+        });
       }
+      // Only a created order counts against the limit. Anything refused
+      // below counts against a separate, looser allowance.
+      refused = () => {
+        if (limit > 0) orderLimiter.recordRefused(limitKey);
+      };
 
       const validatedData = validate(
         publicOrderCreateSchema,
@@ -582,17 +569,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res,
         "Invalid order data",
       );
-      if (!validatedData) return;
+      if (!validatedData) return refused();
 
       // Validate drink and menu relationship before creating the order
       const drink = await storage.getDrinkById(validatedData.drinkId);
       if (!drink) {
+        refused();
         return res.status(400).json({ error: "Drink not found" });
       }
 
       const menuId = validatedData.menuId ?? drink.menuId;
 
       if (validatedData.menuId && validatedData.menuId !== drink.menuId) {
+        refused();
         return res.status(400).json({ error: "Drink does not belong to the specified menu" });
       }
 
@@ -600,6 +589,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ...validatedData,
         menuId,
       });
+      if (limit > 0) orderLimiter.recordOrder(limitKey);
       res.status(201).json(order);
     } catch (error) {
       // storage.createOrder re-checks the drink inside the transaction and
@@ -608,7 +598,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // as a 4xx with its message instead of a generic 500 so the guest sees
       // "Drink is out of stock" rather than "try again".
       const mapped = mapStorageError(error);
-      if (mapped) return res.status(mapped.status).json(mapped.body);
+      if (mapped) {
+        refused();
+        return res.status(mapped.status).json(mapped.body);
+      }
       console.error("Error creating order:", error);
       res.status(500).json({ error: "Failed to create order" });
     }
