@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
-import { parseCSV, rowToObject, toCSVRow } from "./csv";
+import { neutraliseFormula, parseCSV, rowToObject, toCSVRow } from "./csv";
 import { isStorageError } from "./errors";
 import { storage } from "./storage";
 import { allowedTransitions, canTransition } from "@shared/orderStatus";
@@ -904,9 +904,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         "id", "drinkId (REQUIRED)", "menuId (REQUIRED)", "guestName", "comments",
         "asMocktail", "status", "requestedAt", "completedAt", "drinkName"
       ];
+      // guestName and comments are typed by guests, so they are made safe
+      // for spreadsheets. Dates go out as ISO 8601, not JavaScript's long
+      // "Tue Dec 23 2026 ..." form, which spreadsheets cannot sort.
+      const isoDate = (value: Date | string | null | undefined) =>
+        value ? new Date(value).toISOString() : "";
       const rows = orders.map(o => [
-        o.id, o.drinkId, o.menuId, o.guestName || "", o.comments || "",
-        o.asMocktail ? "true" : "false", o.status, o.requestedAt, o.completedAt || "", o.drinkName
+        o.id, o.drinkId, o.menuId, neutraliseFormula(o.guestName), neutraliseFormula(o.comments),
+        o.asMocktail ? "true" : "false", o.status, isoDate(o.requestedAt), isoDate(o.completedAt), o.drinkName
       ]);
       
       const csv = [toCSVRow(headers), ...rows.map(toCSVRow)].join("\n");

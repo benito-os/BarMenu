@@ -131,3 +131,21 @@ export function rowToObject(headers: string[], row: string[]): Record<string, st
   });
   return obj;
 }
+
+/**
+ * Make text typed by a stranger safe to open in a spreadsheet.
+ *
+ * Excel, Google Sheets and Numbers treat a cell that starts with = + - or @
+ * as a formula, also after a leading tab or carriage return. A guest's name
+ * or note goes into the orders export, so a guest could plant a formula that
+ * runs when the owner opens the file (for example one that sends the
+ * neighbouring cells, other guests' names and notes, to a web address).
+ * A leading apostrophe makes the spreadsheet show the text as text.
+ *
+ * Use it only on untrusted free text, not on numbers or ids: it changes what
+ * comes back if the file is imported again.
+ */
+export function neutraliseFormula(value: string | null | undefined): string {
+  if (!value) return "";
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
