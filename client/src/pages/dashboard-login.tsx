@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { apiErrorMessage } from "@/lib/apiError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +38,7 @@ export default function DashboardLogin() {
     onError: (error: any) => {
       toast({
         title: "Login Failed",
-        description: error.message || "Invalid password",
+        description: apiErrorMessage(error, "Invalid password"),
         variant: "destructive",
       });
     },

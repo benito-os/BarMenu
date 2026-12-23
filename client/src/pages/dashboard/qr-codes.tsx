@@ -16,6 +16,7 @@ import { Copy, Palette, Printer, FlaskConical } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiErrorMessage } from "@/lib/apiError";
 import type { DrinkAvailability } from "@shared/validation";
 
 export default function QRCodesPage() {
@@ -77,7 +78,7 @@ export default function QRCodesPage() {
     onError: (error) => {
       toast({
         title: "Test order failed",
-        description: error instanceof Error ? error.message : "Unknown error",
+        description: apiErrorMessage(error, "Unknown error"),
         variant: "destructive",
       });
     },
