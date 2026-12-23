@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { BrandedQRCode } from "@/components/BrandedQRCode";
 import { Printer, X } from "lucide-react";
+import { qrColors } from "@/lib/qrColors";
 import type { Menu } from "@shared/validation";
 import type { Settings } from "@shared/schema";
 
@@ -44,7 +45,9 @@ export function QRPrintSheet({ open, onOpenChange, menus, baseUrl, settings }: Q
           </p>
         ) : (
           <div className="print-sheet grid grid-cols-2 gap-6 py-4">
-            {printable.map((menu) => (
+            {printable.map((menu) => {
+              const colors = qrColors(menu.accentColor, menu.backgroundColor);
+              return (
               <div
                 key={menu.id}
                 className="qr-tent flex flex-col items-center gap-3 border rounded-lg p-4 break-inside-avoid"
@@ -62,8 +65,8 @@ export function QRPrintSheet({ open, onOpenChange, menus, baseUrl, settings }: Q
                   menuName={menu.name}
                   slug={menu.slug}
                   size={220}
-                  fgColor={menu.accentColor || "#1a1a1a"}
-                  bgColor={menu.backgroundColor || "#ffffff"}
+                  fgColor={colors.fg}
+                  bgColor={colors.bg}
                   showActions={false}
                   customLogoUrl={settings.brandingLogoUrl}
                   dotStyle={settings.qrDotStyle as "dots" | "squares"}
@@ -73,7 +76,8 @@ export function QRPrintSheet({ open, onOpenChange, menus, baseUrl, settings }: Q
                   {baseUrl.replace(/^https?:\/\//, "")}/menu/{menu.slug}
                 </p>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

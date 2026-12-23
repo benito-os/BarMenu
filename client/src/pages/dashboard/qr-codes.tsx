@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BrandedQRCode } from "@/components/BrandedQRCode";
+import { qrColors } from "@/lib/qrColors";
 import { QRPrintSheet } from "@/components/QRPrintSheet";
 import { Copy, Palette, Printer, FlaskConical } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -96,16 +97,9 @@ export default function QRCodesPage() {
 
   useEffect(() => {
     if (useMenuColors && selectedMenu) {
-      if (selectedMenu.accentColor) {
-        setQrFgColor(selectedMenu.accentColor);
-      } else {
-        setQrFgColor("#1a1a1a");
-      }
-      if (selectedMenu.backgroundColor) {
-        setQrBgColor(selectedMenu.backgroundColor);
-      } else {
-        setQrBgColor("#ffffff");
-      }
+      const colors = qrColors(selectedMenu.accentColor, selectedMenu.backgroundColor);
+      setQrFgColor(colors.fg);
+      setQrBgColor(colors.bg);
     }
   }, [selectedMenu, useMenuColors]);
 
