@@ -29,11 +29,10 @@ const storage = vi.hoisted(() => ({
       .filter((d) => d.menuId === menuId && (includeInactive || d.isActive))
       .map((d) => ({ ...d, isMakeable: !d.isOutOfStock && d.missingIngredients.length === 0 })),
   getDrinkById: async (id: string) => state.drinks.find((d) => d.id === id),
-  updateDrink: async (id: string, data: Record<string, unknown>) => {
+  updateDrinkWithIngredients: async (id: string, data: Record<string, unknown>) => {
     const drink = state.drinks.find((d) => d.id === id);
     return drink ? Object.assign(drink, data) : undefined;
   },
-  setDrinkIngredients: async () => {},
   createOrder: async (order: { drinkId: string }) => {
     const drink = state.drinks.find((d) => d.id === order.drinkId);
     if (drink.isOutOfStock) {

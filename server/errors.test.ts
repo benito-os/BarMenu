@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isUniqueViolation } from "./errors";
+import { foreignKeyViolation, isUniqueViolation } from "./errors";
 
 describe("isUniqueViolation", () => {
   // The shape Drizzle throws: its own error, with the driver's error as cause.
@@ -31,5 +31,25 @@ describe("isUniqueViolation", () => {
     const loop: any = new Error("loop");
     loop.cause = loop;
     expect(isUniqueViolation(loop)).toBe(false);
+  });
+});
+
+describe("foreignKeyViolation", () => {
+  const wrapped = (constraint: string) =>
+    Object.assign(new Error("Failed query: insert into drink_ingredients ..."), {
+      cause: Object.assign(new Error("violates foreign key constraint"), { code: "23503", constraint }),
+    });
+
+  it("returns the constraint name from the error or its cause", () => {
+    expect(foreignKeyViolation(wrapped("drink_ingredients_ingredient_id_ingredients_id_fk"))).toBe(
+      "drink_ingredients_ingredient_id_ingredients_id_fk",
+    );
+    expect(foreignKeyViolation(wrapped("drinks_menu_id_menus_id_fk").cause)).toBe("drinks_menu_id_menus_id_fk");
+  });
+
+  it("is undefined for other errors", () => {
+    expect(foreignKeyViolation(Object.assign(new Error("dup"), { code: "23505" }))).toBeUndefined();
+    expect(foreignKeyViolation(new Error("connection reset"))).toBeUndefined();
+    expect(foreignKeyViolation(null)).toBeUndefined();
   });
 });
