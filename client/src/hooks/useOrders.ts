@@ -6,9 +6,13 @@ import type { OrderWithDrink } from "@shared/validation";
 export function useOrders(enabled = true) {
   const { toast } = useToast();
 
-  const { data: queue, isLoading: queueLoading } = useQuery<OrderWithDrink[]>({
+  const { data: queue, isLoading: queueLoading, isSuccess: queueFetched } = useQuery<OrderWithDrink[]>({
     queryKey: ["/api/orders/queue"],
     refetchInterval: 5000,
+    // Keep polling when the tab is hidden: the bartender relies on the chime
+    // and the tab-title badge while the tab is in the background.
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     enabled,
   });
 
@@ -107,6 +111,7 @@ export function useOrders(enabled = true) {
   return {
     queue: queue || [],
     queueLoading,
+    queueFetched,
     markInProgress: inProgressMutation.mutate,
     markServed: serveMutation.mutate,
     inProgressPending: inProgressMutation.isPending,
