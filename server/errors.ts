@@ -7,7 +7,9 @@ export type StorageErrorCode =
   | "ORDER_INSERT_FAILED"
   | "DRINK_UPDATE_MISMATCH"
   | "DRINK_DELETE_MISMATCH"
-  | "MENU_SLUG_TAKEN";
+  | "MENU_SLUG_TAKEN"
+  | "MENU_NOT_FOUND"
+  | "INGREDIENT_NOT_FOUND";
 
 export class StorageError extends Error {
   constructor(
@@ -43,4 +45,21 @@ export function isUniqueViolation(error: unknown, constraint?: string): boolean 
     current = candidate.cause;
   }
   return false;
+}
+
+/**
+ * The name of the foreign-key constraint a database error violated (Postgres
+ * SQLSTATE 23503), or undefined if it is not that kind of error. Like
+ * isUniqueViolation, it looks at the error and at Drizzle's `cause`.
+ */
+export function foreignKeyViolation(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 3 && current && typeof current === "object"; depth++) {
+    const candidate = current as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (candidate.code === "23503") {
+      return typeof candidate.constraint === "string" ? candidate.constraint : "";
+    }
+    current = candidate.cause;
+  }
+  return undefined;
 }

@@ -19,7 +19,7 @@ import {
   orders,
   settings
 } from "@shared/schema";
-import { isUniqueViolation } from "./errors";
+import { foreignKeyViolation, isUniqueViolation } from "./errors";
 import { db } from "./db";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
@@ -45,6 +45,8 @@ export interface IStorage {
   bulkDeleteDrinks(drinkIds: string[]): Promise<void>;
   bulkUpdateDrinks(drinkIds: string[], isActive: boolean): Promise<void>;
   setDrinkIngredients(drinkId: string, ingredientIds: string[]): Promise<void>;
+  saveDrinkWithIngredients(drink: InsertDrink, ingredientIds: string[]): Promise<Drink>;
+  updateDrinkWithIngredients(id: string, data: Partial<Drink>, ingredientIds?: string[]): Promise<Drink | undefined>;
   duplicateDrink(id: string): Promise<Drink>;
   
   // Order operations
@@ -84,6 +86,36 @@ export interface IStorage {
   // Settings operations
   getSettings(): Promise<Settings>;
   updateSettings(data: Partial<InsertSettings>): Promise<Settings>;
+}
+
+type Tx = Parameters<Parameters<typeof withTransaction>[1]>[0];
+
+async function replaceDrinkIngredients(tx: Tx, drinkId: string, ingredientIds: string[]): Promise<void> {
+  await tx.delete(drinkIngredients).where(eq(drinkIngredients.drinkId, drinkId));
+  const unique = Array.from(new Set(ingredientIds));
+  if (unique.length === 0) return;
+  await tx.insert(drinkIngredients).values(unique.map((ingredientId) => ({ drinkId, ingredientId })));
+}
+
+// A drink that points at a menu or an ingredient that no longer exists is the
+// caller's to fix (reload and pick again), not a server fault: turn the
+// database's foreign-key error into a 400 that says which.
+function missingReferenceOr(error: unknown): unknown {
+  const constraint = foreignKeyViolation(error);
+  if (constraint === undefined) return error;
+  if (constraint.includes("ingredient")) {
+    return new StorageError(
+      "One of the selected ingredients no longer exists. Reload the page and pick the ingredients again.",
+      { status: 400, code: "INGREDIENT_NOT_FOUND" },
+    );
+  }
+  if (constraint.includes("menu")) {
+    return new StorageError("That menu no longer exists. Reload the page and choose a menu.", {
+      status: 400,
+      code: "MENU_NOT_FOUND",
+    });
+  }
+  return error;
 }
 
 // The menus.slug column is unique. Two menus cannot share a URL, so a clash
@@ -246,6 +278,44 @@ export class DatabaseStorage implements IStorage {
   async updateDrink(id: string, data: Partial<Drink>): Promise<Drink | undefined> {
     const [drink] = await db.update(drinks).set(data).where(eq(drinks.id, id)).returning();
     return drink || undefined;
+  }
+
+  // Create a drink and its ingredient links as one write. Done as two
+  // separate writes, a stale ingredient id failed the second one after the
+  // drink row was already saved: the owner saw an error, retried, and got
+  // duplicate drinks.
+  async saveDrinkWithIngredients(insertDrink: InsertDrink, ingredientIds: string[]): Promise<Drink> {
+    try {
+      return await withTransaction("saveDrinkWithIngredients", async (tx) => {
+        const [drink] = await tx.insert(drinks).values(insertDrink).returning();
+        await replaceDrinkIngredients(tx, drink.id, ingredientIds);
+        return drink;
+      });
+    } catch (error) {
+      throw missingReferenceOr(error);
+    }
+  }
+
+  // Update a drink and (when given) replace its ingredient links as one
+  // write, so a failed link leaves the drink's fields unchanged too.
+  async updateDrinkWithIngredients(
+    id: string,
+    data: Partial<Drink>,
+    ingredientIds?: string[],
+  ): Promise<Drink | undefined> {
+    try {
+      return await withTransaction("updateDrinkWithIngredients", async (tx) => {
+        const [drink] =
+          Object.keys(data).length > 0
+            ? await tx.update(drinks).set(data).where(eq(drinks.id, id)).returning()
+            : await tx.select().from(drinks).where(eq(drinks.id, id));
+        if (!drink) return undefined;
+        if (ingredientIds) await replaceDrinkIngredients(tx, id, ingredientIds);
+        return drink;
+      });
+    } catch (error) {
+      throw missingReferenceOr(error);
+    }
   }
 
   async reorderDrinks(drinksToUpdate: Array<{ id: string; sortOrder: number }>): Promise<void> {
