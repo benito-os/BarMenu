@@ -115,6 +115,33 @@ describe("import errors", () => {
     expect(await res.json()).toEqual({ imported: 1, errors: ["Row 3: menuId, name, and section are required"] });
   });
 
+  it("reads TRUE/FALSE as a spreadsheet writes them", async () => {
+    const res = await importCsv("drinks", "menuId,name,section,isActive,isShaken\nmenu-1,Hidden One,Stirred,FALSE,TRUE");
+    expect(await res.json()).toEqual({ imported: 1, errors: [] });
+    expect(storage.createDrink.mock.calls[0][0]).toMatchObject({ name: "Hidden One", isActive: false, isShaken: true });
+  });
+
+  it("reports a bad value by row and column and does not save that row", async () => {
+    const res = await importCsv("ingredients", "name,unit,onHand\nCampari,bottles,2\nRye,bottles,two");
+    expect(await res.json()).toEqual({ imported: 1, errors: ['Row 3: onHand must be a whole number, not "two"'] });
+    expect(storage.createIngredient).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send the database's query text back when a row cannot be saved", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    storage.createDrink.mockRejectedValue(
+      Object.assign(new Error('Failed query: insert into "drinks" ... params: old-menu-id,Martini'), {
+        cause: Object.assign(new Error("fk"), { code: "23503" }),
+      }),
+    );
+    const res = await importCsv("drinks", "menuId,name,section\nold-menu-id,Martini,Stirred");
+    const body = (await res.json()) as { imported: number; errors: string[] };
+    expect(body.imported).toBe(0);
+    expect(body.errors[0]).toMatch(/^Row 2: refers to a menu, drink or ingredient that does not exist/);
+    expect(body.errors[0]).not.toMatch(/insert into|params/);
+    quiet.mockRestore();
+  });
+
   it("reads a file saved by Excel with a byte-order mark", async () => {
     const res = await importCsv("ingredients", "\ufeffname (REQUIRED),category,unit,onHand,parLevel\r\nCampari,Liqueurs,bottles,2,1\r\n");
     const body = await res.json();
