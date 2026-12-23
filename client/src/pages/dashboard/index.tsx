@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Clock, CheckCircle2, AlertCircle, ChevronDown, ChevronUp, MessageSquare, Leaf, Trash2, Play, Ban, RotateCcw, Pencil, Check, X, Volume2, VolumeX, Keyboard } from "lucide-react";
 import type { OrderWithDrink } from "@shared/validation";
 import { splitRecipe } from "@/lib/recipe";
+import { newOrderIds, pendingOrderIds, queueTabTitle } from "@/lib/queueAlerts";
 
 const ALERT_PREF_KEY = "barflores_queue_alerts";
 const ORIGINAL_TITLE = "Bar Flores";
@@ -29,6 +30,7 @@ export default function QueuePage() {
   const {
     queue,
     queueLoading,
+    queueFetched,
     markInProgress,
     markServed,
     inProgressPending,
@@ -65,29 +67,58 @@ export default function QueuePage() {
     return localStorage.getItem(ALERT_PREF_KEY) !== "off";
   });
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const previousPendingCountRef = useRef<number | null>(null);
+  // Ids of pending orders already seen; null until the first successful load.
+  const seenPendingIdsRef = useRef<Set<string> | null>(null);
+  // One shared AudioContext, created lazily on first use.
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const getAudioContext = (): AudioContext | null => {
+    if (audioCtxRef.current) return audioCtxRef.current;
+    const w = window as unknown as {
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
+    const AudioCtx = w.AudioContext || w.webkitAudioContext;
+    if (!AudioCtx) return null;
+    audioCtxRef.current = new AudioCtx();
+    return audioCtxRef.current;
+  };
+
+  const resumeAudio = () => {
+    try {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
+    } catch {
+      // Audio is best-effort.
+    }
+  };
+
+  // Close the audio context on unmount.
+  useEffect(() => {
+    return () => {
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
+    };
+  }, []);
 
   // Pending count = orders awaiting bartender action (excludes served).
-  const pendingCount = queue.filter(
-    (o) => o.status === "requested" || o.status === "in_progress",
-  ).length;
+  const pendingCount = pendingOrderIds(queue).length;
 
-  // Audio + tab-title notification when the pending queue grows.
+  // Audio notification when a pending order we have not seen before appears.
   useEffect(() => {
-    const prev = previousPendingCountRef.current;
-    previousPendingCountRef.current = pendingCount;
+    // Wait for the first successful fetch; orders already there at page load
+    // are recorded as seen without chiming.
+    if (!queueFetched) return;
+    const current = pendingOrderIds(queue);
+    const fresh = newOrderIds(seenPendingIdsRef.current, current);
+    seenPendingIdsRef.current = new Set(current);
 
-    // Skip the very first render — we don't want to alert on initial load.
-    if (prev === null) return;
-
-    if (pendingCount > prev && alertsEnabled) {
+    if (fresh.length > 0 && alertsEnabled) {
       try {
-        const AudioCtx =
-          (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
-            .AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
+        const ctx = getAudioContext();
+        if (ctx) {
+          if (ctx.state === "suspended") void ctx.resume().catch(() => {});
           // Pleasant two-note chime (E5 then G5).
           [
             { freq: 659.25, start: 0 },
@@ -110,17 +141,20 @@ export default function QueuePage() {
         // Audio is best-effort; don't surface errors.
       }
     }
-  }, [pendingCount, alertsEnabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue, queueFetched, alertsEnabled]);
 
   // Tab title badge so the bartender can leave the tab in the background.
   useEffect(() => {
-    document.title = pendingCount > 0 ? `(${pendingCount}) ${ORIGINAL_TITLE}` : ORIGINAL_TITLE;
+    document.title = queueTabTitle(pendingCount, ORIGINAL_TITLE);
     return () => {
       document.title = ORIGINAL_TITLE;
     };
   }, [pendingCount]);
 
   const toggleAlerts = () => {
+    // Click is a user gesture: unlock/resume audio now (required by Safari).
+    resumeAudio();
     setAlertsEnabled((prev) => {
       const next = !prev;
       localStorage.setItem(ALERT_PREF_KEY, next ? "on" : "off");
