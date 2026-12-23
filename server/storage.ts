@@ -23,7 +23,7 @@ import { isUniqueViolation } from "./errors";
 import { db } from "./db";
 import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
-import { statusesThatCanBecome } from "@shared/orderStatus";
+import { OPEN_ORDER_STATUSES, statusesThatCanBecome } from "@shared/orderStatus";
 import { StorageError } from "./errors";
 
 export interface IStorage {
@@ -543,10 +543,13 @@ export class DatabaseStorage implements IStorage {
       return await this.getOrderById(id);
     }
 
+    // Only an open order can be edited, and that check is part of the UPDATE:
+    // an order served or cancelled a moment earlier is left as it is and
+    // undefined comes back (the route turns that into a 409).
     const [order] = await db
       .update(orders)
       .set(updates)
-      .where(eq(orders.id, id))
+      .where(and(eq(orders.id, id), inArray(orders.status, [...OPEN_ORDER_STATUSES])))
       .returning();
     return order || undefined;
   }
@@ -557,12 +560,21 @@ export class DatabaseStorage implements IStorage {
       updateData.completedAt = completedAt || new Date();
     }
 
+    // The workflow check is part of the UPDATE, as in batchUpdateOrderStatus.
+    // The route also checks before calling, but between its read and this
+    // write another tab can serve or cancel the order; without the guard the
+    // later write won and a served order could end up cancelled. Returns
+    // undefined when the order is missing or no longer in a status that can
+    // become `status`.
+    const from = statusesThatCanBecome(status);
+    if (from.length === 0) return undefined;
+
     const [order] = await db
       .update(orders)
       .set(updateData)
-      .where(eq(orders.id, id))
+      .where(and(eq(orders.id, id), inArray(orders.status, from)))
       .returning();
-    
+
     return order || undefined;
   }
 
