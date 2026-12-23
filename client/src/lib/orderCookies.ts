@@ -18,8 +18,31 @@ export const MAX_TRACKED_ORDERS = 10;
 const asString = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 // encodeURIComponent throws on lone surrogates; replace them first.
-const wellFormed = (s: string): string =>
-  s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+// A loop, not a regex: the regex needs a lookbehind, and a lookbehind in a
+// regex literal is a syntax error on Safari before 16.4, which would stop
+// the whole guest page from loading on older iPhones.
+function wellFormed(s: string): string {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    const isHigh = code >= 0xd800 && code <= 0xdbff;
+    const isLow = code >= 0xdc00 && code <= 0xdfff;
+    if (isHigh) {
+      const next = s.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += s[i] + s[i + 1];
+        i++;
+      } else {
+        out += "\uFFFD";
+      }
+    } else if (isLow) {
+      out += "\uFFFD"; // a low surrogate with no high one before it
+    } else {
+      out += s[i];
+    }
+  }
+  return out;
+}
 
 /**
  * Parse the raw `document.cookie` string into tracked orders. Never throws:
