@@ -26,3 +26,59 @@ export function guestMenuQueryOptions(slug: string | undefined) {
 export function shouldRefetchMenuAfterOrderError(error: unknown): boolean {
   return error instanceof HttpError && error.status === 400;
 }
+
+export type MenuViewState = "loading" | "failed" | "missing" | "menu";
+
+/**
+ * Which block the guest menu page shows.
+ *
+ * TanStack Query sets `isError` after a failed background REFETCH even though
+ * `data` is still the last good response (the menu refetches on window focus,
+ * see above). That must not replace a menu the guest is reading, so an error
+ * with data present keeps the menu on screen.
+ *
+ * The one exception is a 404: the menu was deleted while the page was open,
+ * so the stale copy is no longer true and "missing" wins over it.
+ *
+ * - loading: first load in flight, nothing to show yet
+ * - failed:  error other than 404 and no data (retryable)
+ * - missing: 404, or no data and no error
+ * - menu:    data present (including a failed refetch that is not a 404)
+ */
+export function menuViewState(query: {
+  isLoading: boolean;
+  isError: boolean;
+  isNotFound: boolean;
+  hasData: boolean;
+}): MenuViewState {
+  if (query.isError && query.isNotFound) return "missing";
+  if (query.hasData) return "menu";
+  if (query.isError) return "failed";
+  if (query.isLoading) return "loading";
+  return "missing";
+}
+
+export interface OrderDraft {
+  guestName?: string;
+  comments?: string;
+  asMocktail?: boolean;
+}
+
+/**
+ * The body of `POST /api/orders`. Blank name and comments are omitted, and
+ * `asMocktail` is only ever true for a drink that can be made as a mocktail,
+ * so a stale checkbox value can never reach the server.
+ */
+export function buildOrderPayload(
+  drink: { id: string; canBeMocktail?: boolean | null },
+  draft: OrderDraft,
+  menuId?: string,
+) {
+  return {
+    drinkId: drink.id,
+    menuId,
+    guestName: draft.guestName || undefined,
+    comments: draft.comments || undefined,
+    asMocktail: drink.canBeMocktail === true && draft.asMocktail === true,
+  };
+}
