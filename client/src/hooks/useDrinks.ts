@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { apiErrorMessage } from "@/lib/apiError";
 import type { DrinkAvailability } from "@shared/validation";
 
 export function useDrinks(menuId?: string, enabled = true) {
@@ -95,7 +96,7 @@ export function useDrinks(menuId?: string, enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: `Failed to reorder drinks: ${error.message}`,
+        description: `Failed to reorder drinks: ${apiErrorMessage(error, "")}`,
         variant: "destructive",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/drinks/all", menuId] });

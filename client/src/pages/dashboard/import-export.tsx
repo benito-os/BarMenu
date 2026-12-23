@@ -23,6 +23,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiErrorMessage } from "@/lib/apiError";
+import { queryKeyPrefixesForImport } from "@/lib/importInvalidation";
 
 type DataType = "menus" | "drinks" | "ingredients" | "orders";
 
@@ -68,7 +70,7 @@ export default function ImportExportPage() {
     onError: (error) => {
       toast({
         title: "Preview failed",
-        description: error instanceof Error ? error.message : "Unknown error",
+        description: apiErrorMessage(error, "Unknown error"),
         variant: "destructive",
       });
       resetPending();
@@ -90,9 +92,10 @@ export default function ImportExportPage() {
           title: "Import successful",
           description: `Imported ${data.imported} ${selectedType}${data.errors.length > 0 ? ` with ${data.errors.length} errors` : ""}`,
         });
-        queryClient.invalidateQueries({ queryKey: [`/api/${selectedType}`] });
-        queryClient.invalidateQueries({ queryKey: ["/api/menus"] });
-        queryClient.invalidateQueries({ queryKey: ["/api/ingredients"] });
+        const prefixes = queryKeyPrefixesForImport(selectedType);
+        queryClient.invalidateQueries({
+          predicate: (query) => prefixes.includes(String(query.queryKey[0])),
+        });
       } else if (data.errors.length > 0) {
         toast({
           title: "Import failed",
@@ -104,7 +107,7 @@ export default function ImportExportPage() {
     onError: (error) => {
       toast({
         title: "Import failed",
-        description: error instanceof Error ? error.message : "Unknown error",
+        description: apiErrorMessage(error, "Unknown error"),
         variant: "destructive",
       });
     },

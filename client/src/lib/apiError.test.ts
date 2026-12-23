@@ -28,4 +28,23 @@ describe("apiErrorMessage", () => {
   it("passes through a short plain-text body", () => {
     expect(apiErrorMessage(failed("Too many requests"), "fallback")).toBe("Too many requests");
   });
+
+  // Real bodies from server/routes.ts.
+  it("handles the login 401 body", () => {
+    const body = JSON.stringify({ error: "Invalid credentials" });
+    expect(apiErrorMessage(failed(body), "Invalid password")).toBe("Invalid credentials");
+  });
+
+  it("handles the login rate-limit 429 body", () => {
+    const body = JSON.stringify({ error: "Too many login attempts. Please try again in 15 minutes." });
+    expect(apiErrorMessage(failed(body), "Invalid password")).toBe(
+      "Too many login attempts. Please try again in 15 minutes.",
+    );
+  });
+
+  it("handles the import 400 bodies, including the extra rows field", () => {
+    const body = JSON.stringify({ error: "CSV exceeds row limit of 5000", rows: 6000 });
+    expect(apiErrorMessage(failed(body), "Unknown error")).toBe("CSV exceeds row limit of 5000");
+    expect(apiErrorMessage(failed(JSON.stringify({ error: "CSV is empty" })), "Unknown error")).toBe("CSV is empty");
+  });
 });
