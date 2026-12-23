@@ -4,6 +4,7 @@ import { timingSafeEqual } from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { parseCSV, rowToObject, toCSVRow } from "./csv";
+import { buildDrinkRow, buildIngredientRow, buildMenuRow, buildOrderRow, rowSaveError } from "./csv-import";
 import { isStorageError } from "./errors";
 import { storage } from "./storage";
 import { allowedTransitions, canTransition } from "@shared/orderStatus";
@@ -1044,8 +1045,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await create(r.data);
         imported += 1;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        errors.push(`Row ${r.rowNum}: ${message}`);
+        // Not err.message: the query layer's message holds the SQL and the
+        // row's values. Log it for the owner's server log, return a sentence.
+        console.error(`Import row ${r.rowNum} failed:`, err instanceof Error ? err.message : err);
+        errors.push(`Row ${r.rowNum}: ${rowSaveError(err)}`);
       }
     }
     res.json({ imported, errors });
@@ -1060,22 +1063,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        (obj) => {
-          if (!obj.slug || !obj.name) return "slug and name are required";
-          return {
-            slug: obj.slug,
-            name: obj.name,
-            description: obj.description || null,
-            isActive: obj.isActive === "true",
-            heroImageUrl: obj.heroImageUrl || null,
-            backgroundColor: obj.backgroundColor || null,
-            accentColor: obj.accentColor || null,
-            sectionHeaderColor: obj.sectionHeaderColor || null,
-            menuTitleColor: obj.menuTitleColor || null,
-            typography: obj.typography || null,
-            sections: obj.sections ? obj.sections.split("|").filter(Boolean) : [],
-          };
-        },
+        buildMenuRow,
         (data) => storage.createMenu(data),
       );
     } catch (error) {
@@ -1093,28 +1081,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        (obj) => {
-          if (!obj.menuId || !obj.name || !obj.section) {
-            return "menuId, name, and section are required";
-          }
-          return {
-            menuId: obj.menuId,
-            name: obj.name,
-            section: obj.section,
-            description: obj.description || null,
-            recipe: obj.recipe || null,
-            style: obj.style || null,
-            temperature: obj.temperature || null,
-            isMocktail: obj.isMocktail === "true",
-            canBeMocktail: obj.canBeMocktail === "true",
-            isStirred: obj.isStirred === "true",
-            isShaken: obj.isShaken === "true",
-            baseSpirit: obj.baseSpirit || null,
-            isActive: obj.isActive !== "false",
-            isOutOfStock: obj.isOutOfStock === "true",
-            sortOrder: parseInt(obj.sortOrder) || 0,
-          };
-        },
+        buildDrinkRow,
         (data) => storage.createDrink(data),
       );
     } catch (error) {
@@ -1132,17 +1099,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        (obj) => {
-          if (!obj.name || !obj.unit) return "name and unit are required";
-          return {
-            name: obj.name,
-            category: obj.category || null,
-            unit: obj.unit,
-            onHand: parseInt(obj.onHand) || 0,
-            parLevel: parseInt(obj.parLevel) || 0,
-            isActive: obj.isActive !== "false",
-          };
-        },
+        buildIngredientRow,
         (data) => storage.createIngredient(data),
       );
     } catch (error) {
@@ -1160,16 +1117,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        (obj) => {
-          if (!obj.drinkId || !obj.menuId) return "drinkId and menuId are required";
-          return {
-            drinkId: obj.drinkId,
-            menuId: obj.menuId,
-            guestName: obj.guestName || null,
-            comments: obj.comments || null,
-            asMocktail: obj.asMocktail === "true",
-          };
-        },
+        buildOrderRow,
         (data) => storage.createOrder(data),
       );
     } catch (error) {
