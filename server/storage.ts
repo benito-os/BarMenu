@@ -758,13 +758,17 @@ export class DatabaseStorage implements IStorage {
     if (existing) {
       return existing;
     }
-    // Create default settings if they don't exist
-    const [created] = await db.insert(settings).values({
-      id: "default",
-      waitingWarningMinutes: 3,
-      waitingUrgentMinutes: 5,
-    }).returning();
-    return created;
+    // First use: create the single settings row. Two requests can get here
+    // at once on a fresh database (the guest page and an order both read
+    // settings); a plain INSERT made the second one fail on the primary key
+    // and answer 500. ON CONFLICT DO NOTHING lets both through, and the
+    // follow-up SELECT returns the row whichever request created it.
+    await db
+      .insert(settings)
+      .values({ id: "default", waitingWarningMinutes: 3, waitingUrgentMinutes: 5 })
+      .onConflictDoNothing();
+    const [row] = await db.select().from(settings).where(eq(settings.id, "default"));
+    return row;
   }
 
   async updateSettings(data: Partial<InsertSettings>): Promise<Settings> {
