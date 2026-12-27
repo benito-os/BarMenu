@@ -20,6 +20,7 @@ import {
   Info,
   X,
 } from "lucide-react";
+import { downloadFile } from "@/lib/download";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -132,12 +133,26 @@ export default function ImportExportPage() {
     importMutation.mutate({ type: selectedType, csv: pendingCsv });
   };
 
+  // Fetched, not navigated to, so an error answer does not replace the app.
+  // A 401 also goes to the login page, through the mutation cache.
+  const downloadMutation = useMutation({
+    mutationFn: ({ url, fallbackName }: { url: string; fallbackName: string }) =>
+      downloadFile(url, fallbackName),
+    onError: (error) => {
+      toast({
+        title: "Download failed",
+        description: apiErrorMessage(error, "Unknown error"),
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleExport = (type: DataType) => {
-    window.location.href = `/api/export/${type}`;
+    downloadMutation.mutate({ url: `/api/export/${type}`, fallbackName: `${type}_export.csv` });
   };
 
   const handleDownloadTemplate = (type: DataType) => {
-    window.location.href = `/api/templates/${type}`;
+    downloadMutation.mutate({ url: `/api/templates/${type}`, fallbackName: `${type}_template.csv` });
   };
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {

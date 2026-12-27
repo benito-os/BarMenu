@@ -5,6 +5,7 @@ import { Printer, X } from "lucide-react";
 import { qrColors } from "@/lib/qrColors";
 import type { Menu } from "@shared/validation";
 import type { Settings } from "@shared/schema";
+import { menuAbsoluteUrl, menuDisplayPath } from "@/lib/menuUrl";
 
 /**
  * Modal showing a printable sheet of QR codes for table tents.
@@ -61,7 +62,7 @@ export function QRPrintSheet({ open, onOpenChange, menus, baseUrl, settings }: Q
                   </p>
                 )}
                 <BrandedQRCode
-                  url={`${baseUrl}/menu/${menu.slug}`}
+                  url={menuAbsoluteUrl(baseUrl, menu.slug)}
                   menuName={menu.name}
                   slug={menu.slug}
                   size={220}
@@ -73,7 +74,7 @@ export function QRPrintSheet({ open, onOpenChange, menus, baseUrl, settings }: Q
                   eyeStyle={settings.qrEyeStyle as "rounded" | "square"}
                 />
                 <p className="text-xs text-muted-foreground font-mono">
-                  {baseUrl.replace(/^https?:\/\//, "")}/menu/{menu.slug}
+                  {baseUrl.replace(/^https?:\/\//, "")}{menuDisplayPath(menu.slug)}
                 </p>
               </div>
               );

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { AlertCircle } from "lucide-react";
+import { analyticsView } from "@/lib/analyticsView";
 
 const ALL_MENUS = "__all__";
 
@@ -32,21 +33,10 @@ export default function AnalyticsPage() {
   );
   const archivedCount = menus.filter((m) => !m.isActive).length;
 
-  const filteredAnalytics = useMemo(() => {
-    if (!analytics || analytics.length === 0) return [];
-    
-    if (filterMode === "never-made") {
-      return analytics.filter(drink => drink.isNeverMade);
-    }
-    
-    if (filterMode === "least-ordered") {
-      const sorted = [...analytics].sort((a, b) => a.orderCount - b.orderCount);
-      const bottomCount = Math.max(1, Math.ceil(sorted.length * 0.25));
-      return sorted.slice(0, bottomCount);
-    }
-    
-    return analytics;
-  }, [analytics, filterMode]);
+  const filteredAnalytics = useMemo(
+    () => analyticsView(analytics, filterMode),
+    [analytics, filterMode],
+  );
 
   return (
     <DashboardLayout>
@@ -194,12 +184,7 @@ export default function AnalyticsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredAnalytics
-                      .sort((a, b) => {
-                        if (filterMode === "least-ordered") return a.orderCount - b.orderCount;
-                        return b.orderCount - a.orderCount;
-                      })
-                      .map((drink) => (
+                    {filteredAnalytics.map((drink) => (
                         <TableRow 
                           key={drink.id}
                           data-testid={`row-analytics-${drink.id}`}

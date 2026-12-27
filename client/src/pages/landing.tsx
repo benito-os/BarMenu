@@ -11,6 +11,7 @@ import heroAvif from "@assets/generated_images/Bar_hero_cocktails_overhead_0be32
 import heroWebp from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.webp";
 import heroJpeg from "@assets/generated_images/Bar_hero_cocktails_overhead_0be3299c.jpg";
 import { Calendar, Sparkles, RefreshCw } from "lucide-react";
+import { menuPath } from "@/lib/menuUrl";
 
 export default function Landing() {
   const { data: menus, isLoading, isError, refetch } = useQuery<Menu[]>({
@@ -72,7 +73,7 @@ export default function Landing() {
             {tagline}
           </p>
           {activeMenu && (
-            <Link href={`/menu/${activeMenu.slug}`}>
+            <Link href={menuPath(activeMenu.slug)}>
               <Button
                 size="lg"
                 className="text-base px-8"
@@ -128,7 +129,7 @@ export default function Landing() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {menus?.map((menu) => (
-              <Link key={menu.id} href={`/menu/${menu.slug}`}>
+              <Link key={menu.id} href={menuPath(menu.slug)}>
                 {/* 4px left stripe in the menu's accent color so each card
                     carries the same identity its detail page has. Falls back
                     to transparent when the admin hasn't set an accent. */}
