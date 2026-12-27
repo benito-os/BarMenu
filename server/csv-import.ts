@@ -177,7 +177,7 @@ export function rowSaveError(error: unknown): string {
     const { code, cause } = current as { code?: unknown; cause?: unknown };
     if (code === "23505") return "already exists (a row with the same unique value is in the database)";
     if (code === "23503") {
-      return "refers to a menu, drink or ingredient that does not exist. Check the id columns; import menus before drinks, and drinks before orders";
+      return "refers to a menu, drink or ingredient that does not exist. Check the id columns; import menus and ingredients before drinks, and drinks before orders";
     }
     if (code === "22003") return "a number in this row is too large";
     current = cause;

@@ -6,7 +6,8 @@ import { neutraliseFormula } from "./csv";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { parseCSV, rowToObject, toCSVRow } from "./csv";
-import { buildDrinkRow, buildIngredientRow, buildMenuRow, buildOrderRow, rowSaveError } from "./csv-import";
+import { rowSaveError } from "./csv-import";
+import { restoreDrinkRow, restoreIngredientRow, restoreMenuRow, restoreOrderRow } from "./csv-restore";
 import { isStorageError } from "./errors";
 import { storage } from "./storage";
 import { allowedTransitions, canTransition } from "@shared/orderStatus";
@@ -853,6 +854,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ============ EXPORT ENDPOINTS ============
+
+  // Dates go out as ISO 8601: sortable in a spreadsheet, and read back
+  // exactly on import.
+  const exportDate = (value: Date | string | null | undefined) =>
+    value ? new Date(value).toISOString() : "";
   
   // CSV reading and writing live in server/csv.ts.
   // GET /api/export/menus - Export all menus as CSV
@@ -864,7 +870,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         m.id, m.slug, m.name, m.description || "", m.isActive ? "true" : "false",
         m.heroImageUrl || "", m.backgroundColor || "", m.accentColor || "",
         m.sectionHeaderColor || "", m.menuTitleColor || "",
-        m.typography || "", (m.sections || []).join("|"), m.createdAt
+        m.typography || "", (m.sections || []).join("|"), exportDate(m.createdAt)
       ]);
       
       const csv = [toCSVRow(headers), ...rows.map(toCSVRow)].join("\n");
@@ -890,13 +896,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const headers = [
         "id", "menuId (REQUIRED)", "name (REQUIRED)", "section (REQUIRED)", "description", "recipe", "style",
         "temperature", "isMocktail", "canBeMocktail", "isStirred", "isShaken",
-        "baseSpirit", "isActive", "isOutOfStock", "sortOrder"
+        "baseSpirit", "isActive", "isOutOfStock", "sortOrder", "ingredientIds"
       ];
       const rows = allDrinks.map(d => [
         d.id, d.menuId, d.name, d.section, d.description || "", d.recipe || "", d.style || "",
         d.temperature || "", d.isMocktail ? "true" : "false", d.canBeMocktail ? "true" : "false",
         d.isStirred ? "true" : "false", d.isShaken ? "true" : "false",
-        d.baseSpirit || "", d.isActive ? "true" : "false", d.isOutOfStock ? "true" : "false", d.sortOrder
+        d.baseSpirit || "", d.isActive ? "true" : "false", d.isOutOfStock ? "true" : "false", d.sortOrder,
+        (d.ingredientIds || []).join("|")
       ]);
       
       const csv = [toCSVRow(headers), ...rows.map(toCSVRow)].join("\n");
@@ -916,7 +923,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const headers = ["id", "name (REQUIRED)", "category", "unit (REQUIRED)", "onHand", "parLevel", "isActive", "createdAt"];
       const rows = ingredients.map(i => [
         i.id, i.name, i.category || "", i.unit, i.onHand, i.parLevel,
-        i.isActive ? "true" : "false", i.createdAt
+        i.isActive ? "true" : "false", exportDate(i.createdAt)
       ]);
       
       const csv = [toCSVRow(headers), ...rows.map(toCSVRow)].join("\n");
@@ -932,7 +939,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET /api/export/orders - Export all orders as CSV
   app.get("/api/export/orders", requireAuth, async (req, res) => {
     try {
-      const orders = await storage.getOrderQueue();
+      // Every order, not only the open queue: an export that leaves out
+      // served and cancelled orders cannot bring history back.
+      const orders = await storage.getAllOrdersForExport();
       const headers = [
         "id", "drinkId (REQUIRED)", "menuId (REQUIRED)", "guestName", "comments",
         "asMocktail", "status", "requestedAt", "completedAt", "drinkName"
@@ -940,8 +949,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // guestName and comments are typed by guests, so they are made safe
       // for spreadsheets. Dates go out as ISO 8601, not JavaScript's long
       // "Tue Dec 23 2026 ..." form, which spreadsheets cannot sort.
-      const isoDate = (value: Date | string | null | undefined) =>
-        value ? new Date(value).toISOString() : "";
+      const isoDate = exportDate;
       const rows = orders.map(o => [
         o.id, o.drinkId, o.menuId, neutraliseFormula(o.guestName), neutraliseFormula(o.comments),
         o.asMocktail ? "true" : "false", o.status, isoDate(o.requestedAt), isoDate(o.completedAt), o.drinkName
@@ -1039,12 +1047,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Execute an import (or preview of one) for a given entity type. Used by
   // all four /api/import/* endpoints. When ?dryRun=true is passed, validates
   // and returns a sample without touching the DB.
+  // A row whose id is already in the database is left alone and counted,
+  // so importing the same export twice changes nothing.
+  const SKIPPED = Symbol("skipped");
+  const createdOrSkipped = (created: boolean) => (created ? undefined : SKIPPED);
   type RowResult<T> = { rowNum: number; data: T } | { rowNum: number; error: string };
   async function executeImport<T>(
     req: import("express").Request,
     res: Response,
     parsed: { headers: string[]; rows: string[][] },
     buildRow: (obj: Record<string, string>) => T | string,
+    // Resolves to SKIPPED when the row is already in the database.
     create: (data: T) => Promise<unknown>,
   ): Promise<void> {
     const results: RowResult<T>[] = parsed.rows.map((row, i) => {
@@ -1072,6 +1085,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     let imported = 0;
+    let skipped = 0;
     const errors: string[] = [];
     for (const r of results) {
       if ("error" in r) {
@@ -1079,8 +1093,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         continue;
       }
       try {
-        await create(r.data);
-        imported += 1;
+        if ((await create(r.data)) === SKIPPED) skipped += 1;
+        else imported += 1;
       } catch (err) {
         // Not err.message: the query layer's message holds the SQL and the
         // row's values. Log it for the owner's server log, return a sentence.
@@ -1088,7 +1102,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         errors.push(`Row ${r.rowNum}: ${rowSaveError(err)}`);
       }
     }
-    res.json({ imported, errors });
+    res.json({ imported, skipped, errors });
   }
 
   // POST /api/import/menus[?dryRun=true] - Import (or preview) menus from CSV
@@ -1100,8 +1114,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        buildMenuRow,
-        (data) => storage.createMenu(data),
+        restoreMenuRow,
+        async (data) => {
+          const { id, ...menu } = data;
+          if (!id) return storage.createMenu(menu);
+          return createdOrSkipped(await storage.restoreMenu({ ...menu, id }));
+        },
       );
     } catch (error) {
       console.error("Error importing menus:", error);
@@ -1118,8 +1136,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        buildDrinkRow,
-        (data) => storage.createDrink(data),
+        restoreDrinkRow,
+        async (data) => {
+          const { id, ingredientIds, ...drink } = data;
+          if (id) return createdOrSkipped(await storage.restoreDrink({ ...drink, id }, ingredientIds));
+          return ingredientIds.length > 0
+            ? storage.saveDrinkWithIngredients(drink, ingredientIds)
+            : storage.createDrink(drink);
+        },
       );
     } catch (error) {
       console.error("Error importing drinks:", error);
@@ -1136,8 +1160,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        buildIngredientRow,
-        (data) => storage.createIngredient(data),
+        restoreIngredientRow,
+        async (data) => {
+          const { id, ...ingredient } = data;
+          if (!id) return storage.createIngredient(ingredient);
+          return createdOrSkipped(await storage.restoreIngredient({ ...ingredient, id }));
+        },
       );
     } catch (error) {
       console.error("Error importing ingredients:", error);
@@ -1154,8 +1182,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req,
         res,
         parsed,
-        buildOrderRow,
-        (data) => storage.createOrder(data),
+        restoreOrderRow,
+        async (data) =>
+          "id" in data
+            ? createdOrSkipped(await storage.restoreOrder(data))
+            : storage.createOrder(data),
       );
     } catch (error) {
       console.error("Error importing orders:", error);

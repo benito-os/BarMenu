@@ -158,7 +158,7 @@ describe("rowSaveError", () => {
   });
 
   it("says what to do for the cases that happen", () => {
-    expect(rowSaveError(dbError("23503"))).toMatch(/does not exist.*import menus before drinks/);
+    expect(rowSaveError(dbError("23503"))).toMatch(/does not exist.*import menus and ingredients before drinks/);
     expect(rowSaveError(dbError("23505"))).toMatch(/already exists/);
     expect(rowSaveError(new Error("anything"))).toBe("could not be saved");
   });

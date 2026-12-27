@@ -30,6 +30,7 @@ type DataType = "menus" | "drinks" | "ingredients" | "orders";
 
 interface ImportResult {
   imported: number;
+  skipped?: number;
   errors: string[];
 }
 
@@ -414,6 +415,14 @@ export default function ImportExportPage() {
                             </AlertTitle>
                             <AlertDescription>
                               {importResults.imported} {type.label.toLowerCase()} were added to the database.
+                            </AlertDescription>
+                          </Alert>
+                        )}
+
+                        {(importResults.skipped ?? 0) > 0 && (
+                          <Alert data-testid="alert-import-skipped">
+                            <AlertDescription>
+                              {importResults.skipped} {importResults.skipped === 1 ? "row was" : "rows were"} already in the database and {importResults.skipped === 1 ? "was" : "were"} skipped.
                             </AlertDescription>
                           </Alert>
                         )}

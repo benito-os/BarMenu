@@ -6,7 +6,7 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { neutraliseFormula, parseCSV } from "./csv";
 
-const storage = vi.hoisted(() => ({ getOrderQueue: vi.fn() }));
+const storage = vi.hoisted(() => ({ getAllOrdersForExport: vi.fn() }));
 
 vi.mock("./storage", () => ({ storage }));
 vi.mock("./replit_integrations/object_storage", () => ({
@@ -58,7 +58,7 @@ describe("GET /api/export/orders", () => {
   });
 
   it("writes guest text as text, and dates as ISO 8601", async () => {
-    storage.getOrderQueue.mockResolvedValue([
+    storage.getAllOrdersForExport.mockResolvedValue([
       {
         id: "o1",
         drinkId: "d1",
