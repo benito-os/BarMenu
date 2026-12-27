@@ -11,6 +11,7 @@ const storage = vi.hoisted(() => ({
   getDrinksWithAvailability: vi.fn(),
   createDrink: vi.fn(),
   createIngredient: vi.fn(),
+  restoreDrink: vi.fn(),
 }));
 
 vi.mock("./storage", () => ({ storage }));
@@ -72,6 +73,7 @@ beforeEach(() => {
   storage.getDrinksWithAvailability.mockResolvedValue([martini, negroni]);
   storage.createDrink.mockImplementation(async (data) => ({ id: "new", ...data }));
   storage.createIngredient.mockImplementation(async (data) => ({ id: "new", ...data }));
+  storage.restoreDrink.mockResolvedValue(true);
 });
 
 describe("drinks export then import", () => {
@@ -87,11 +89,21 @@ describe("drinks export then import", () => {
 
     const res = await importCsv("drinks", csv);
 
-    expect(await res.json()).toEqual({ imported: 2, errors: [] });
-    expect(storage.createDrink).toHaveBeenCalledTimes(2);
+    expect(await res.json()).toEqual({ imported: 2, skipped: 0, errors: [] });
+    // Exported rows carry their id, so they are restored under it.
+    expect(storage.createDrink).not.toHaveBeenCalled();
+    expect(storage.restoreDrink).toHaveBeenCalledTimes(2);
+    expect(storage.restoreDrink.mock.calls[0]).toEqual([martini, []]);
+    expect(storage.restoreDrink.mock.calls[1][0]).toMatchObject({ id: "d2", name: "Negroni", recipe: "Equal parts", description: null });
+  });
+
+  it("with the id column cleared, the same file creates new drinks as before", async () => {
+    const csv = await (await fetch(`${base}/api/export/drinks`, { headers: AS_OWNER })).text();
+    const res = await importCsv("drinks", csv.replace(/^d[12],/gm, ","));
+    expect(await res.json()).toEqual({ imported: 2, skipped: 0, errors: [] });
+    expect(storage.restoreDrink).not.toHaveBeenCalled();
     const { id: _id, ...martiniFields } = martini;
     expect(storage.createDrink.mock.calls[0][0]).toEqual(martiniFields);
-    expect(storage.createDrink.mock.calls[1][0]).toMatchObject({ name: "Negroni", recipe: "Equal parts", description: null });
   });
 
   it("previews the same file without writing anything", async () => {
@@ -99,6 +111,7 @@ describe("drinks export then import", () => {
     const res = await importCsv("drinks", csv, "?dryRun=true");
     expect(await res.json()).toMatchObject({ preview: true, totalRows: 2, validRows: 2, errors: [] });
     expect(storage.createDrink).not.toHaveBeenCalled();
+    expect(storage.restoreDrink).not.toHaveBeenCalled();
   });
 });
 
@@ -112,18 +125,18 @@ describe("import errors", () => {
 
   it("reports a row with missing required cells by row number and imports the rest", async () => {
     const res = await importCsv("drinks", "menuId (REQUIRED),name (REQUIRED),section (REQUIRED)\nmenu-1,Martini,Stirred\nmenu-1,,Stirred");
-    expect(await res.json()).toEqual({ imported: 1, errors: ["Row 3: menuId, name, and section are required"] });
+    expect(await res.json()).toEqual({ imported: 1, skipped: 0, errors: ["Row 3: menuId, name, and section are required"] });
   });
 
   it("reads TRUE/FALSE as a spreadsheet writes them", async () => {
     const res = await importCsv("drinks", "menuId,name,section,isActive,isShaken\nmenu-1,Hidden One,Stirred,FALSE,TRUE");
-    expect(await res.json()).toEqual({ imported: 1, errors: [] });
+    expect(await res.json()).toEqual({ imported: 1, skipped: 0, errors: [] });
     expect(storage.createDrink.mock.calls[0][0]).toMatchObject({ name: "Hidden One", isActive: false, isShaken: true });
   });
 
   it("reports a bad value by row and column and does not save that row", async () => {
     const res = await importCsv("ingredients", "name,unit,onHand\nCampari,bottles,2\nRye,bottles,two");
-    expect(await res.json()).toEqual({ imported: 1, errors: ['Row 3: onHand must be a whole number, not "two"'] });
+    expect(await res.json()).toEqual({ imported: 1, skipped: 0, errors: ['Row 3: onHand must be a whole number, not "two"'] });
     expect(storage.createIngredient).toHaveBeenCalledTimes(1);
   });
 

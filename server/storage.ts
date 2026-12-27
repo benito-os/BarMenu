@@ -25,12 +25,21 @@ import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
 import { OPEN_ORDER_STATUSES, statusesThatCanBecome } from "@shared/orderStatus";
 import { StorageError } from "./errors";
+import type { RestoredOrder } from "./csv-restore";
 
 export interface IStorage {
   // Menu operations
   getAllMenus(): Promise<Menu[]>;
   getMenuBySlug(slug: string): Promise<Menu | undefined>;
   createMenu(menu: InsertMenu): Promise<Menu>;
+  // Restore from an export: insert with the exported id. Each returns
+  // false, and changes nothing, when a row with that id already exists.
+  restoreMenu(menu: InsertMenu & { id: string; createdAt?: Date }): Promise<boolean>;
+  restoreIngredient(ingredient: InsertIngredient & { id: string; createdAt?: Date }): Promise<boolean>;
+  restoreDrink(drink: InsertDrink & { id: string }, ingredientIds: string[]): Promise<boolean>;
+  restoreOrder(order: RestoredOrder): Promise<boolean>;
+  // Every order, open or finished, oldest first, for the export.
+  getAllOrdersForExport(): Promise<(Order & { drinkName: string })[]>;
   updateMenu(id: string, data: Partial<Menu>): Promise<Menu | undefined>;
   deleteMenu(id: string): Promise<void>;
   duplicateMenu(id: string): Promise<Menu>;
@@ -145,6 +154,75 @@ export class DatabaseStorage implements IStorage {
     } catch (error) {
       throw slugTakenOr(error, insertMenu.slug);
     }
+  }
+
+  async restoreMenu(menu: InsertMenu & { id: string; createdAt?: Date }): Promise<boolean> {
+    try {
+      const inserted = await db
+        .insert(menus)
+        .values(menu)
+        .onConflictDoNothing({ target: menus.id })
+        .returning({ id: menus.id });
+      return inserted.length > 0;
+    } catch (error) {
+      throw slugTakenOr(error, menu.slug);
+    }
+  }
+
+  async restoreIngredient(ingredient: InsertIngredient & { id: string; createdAt?: Date }): Promise<boolean> {
+    const inserted = await db
+      .insert(ingredients)
+      .values(ingredient)
+      .onConflictDoNothing({ target: ingredients.id })
+      .returning({ id: ingredients.id });
+    return inserted.length > 0;
+  }
+
+  // The drink and its links are one write, as in saveDrinkWithIngredients.
+  // An existing drink is left exactly as it is, links included.
+  async restoreDrink(drink: InsertDrink & { id: string }, ingredientIds: string[]): Promise<boolean> {
+    try {
+      return await withTransaction("restoreDrink", async (tx) => {
+        const inserted = await tx
+          .insert(drinks)
+          .values(drink)
+          .onConflictDoNothing({ target: drinks.id })
+          .returning({ id: drinks.id });
+        if (inserted.length === 0) return false;
+        await replaceDrinkIngredients(tx, drink.id, ingredientIds);
+        return true;
+      });
+    } catch (error) {
+      throw missingReferenceOr(error);
+    }
+  }
+
+  async restoreOrder(order: RestoredOrder): Promise<boolean> {
+    const inserted = await db
+      .insert(orders)
+      .values(order)
+      .onConflictDoNothing({ target: orders.id })
+      .returning({ id: orders.id });
+    return inserted.length > 0;
+  }
+
+  async getAllOrdersForExport(): Promise<(Order & { drinkName: string })[]> {
+    return await db
+      .select({
+        id: orders.id,
+        drinkId: orders.drinkId,
+        menuId: orders.menuId,
+        guestName: orders.guestName,
+        comments: orders.comments,
+        asMocktail: orders.asMocktail,
+        status: orders.status,
+        requestedAt: orders.requestedAt,
+        completedAt: orders.completedAt,
+        drinkName: drinks.name,
+      })
+      .from(orders)
+      .innerJoin(drinks, eq(orders.drinkId, drinks.id))
+      .orderBy(orders.requestedAt, orders.id);
   }
 
   async updateMenu(id: string, data: Partial<Menu>): Promise<Menu | undefined> {

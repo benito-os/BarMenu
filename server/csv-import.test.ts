@@ -158,9 +158,16 @@ describe("rowSaveError", () => {
   });
 
   it("says what to do for the cases that happen", () => {
-    expect(rowSaveError(dbError("23503"))).toMatch(/does not exist.*import menus before drinks/);
+    expect(rowSaveError(dbError("23503"))).toMatch(/does not exist.*import menus and ingredients before drinks/);
     expect(rowSaveError(dbError("23505"))).toMatch(/already exists/);
     expect(rowSaveError(new Error("anything"))).toBe("could not be saved");
+  });
+
+  it("turns the form's missing-menu and missing-ingredient refusals into the import's sentence", () => {
+    for (const code of ["MENU_NOT_FOUND", "INGREDIENT_NOT_FOUND"]) {
+      const refusal = new StorageError("That menu no longer exists. Reload the page and choose a menu.", { status: 400, code: code as "MENU_NOT_FOUND" });
+      expect(rowSaveError(refusal)).toMatch(/import menus and ingredients before drinks/);
+    }
   });
 
   it("passes through a storage refusal, which is already a sentence", () => {
