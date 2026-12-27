@@ -49,6 +49,13 @@ export function useMenus(enabled = true) {
         description: "Menu status has been updated",
       });
     },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: apiErrorMessage(error, "Failed to update menu"),
+        variant: "destructive",
+      });
+    },
   });
 
   const updateMenuMutation = useMutation({

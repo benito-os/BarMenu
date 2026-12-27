@@ -53,10 +53,14 @@ export default function QueuePage() {
   );
   const accentFor = (menuId: string): string | undefined =>
     accentByMenuId.get(menuId) ?? undefined;
-  const [selectedOrder, setSelectedOrder] = useState<OrderWithDrink | null>(null);
+  // Only the id is kept: the drawer reads the order from the live queue, so it
+  // shows saved details and status changes made elsewhere.
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const selectedOrder = queue.find((o) => o.id === selectedOrderId) ?? null;
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [editingDetails, setEditingDetails] = useState(false);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const editingDetails = selectedOrder !== null && editingOrderId === selectedOrder.id;
   const [detailsDraft, setDetailsDraft] = useState<{
     guestName: string;
     comments: string;
@@ -168,26 +172,38 @@ export default function QueuePage() {
       comments: order.comments ?? "",
       asMocktail: order.asMocktail,
     });
-    setEditingDetails(true);
+    setEditingOrderId(order.id);
   };
 
   const saveEditDetails = () => {
     if (!selectedOrder) return;
-    editDetails({
-      orderId: selectedOrder.id,
-      data: {
-        guestName: detailsDraft.guestName.trim() === "" ? null : detailsDraft.guestName.trim(),
-        comments: detailsDraft.comments.trim() === "" ? null : detailsDraft.comments.trim(),
-        asMocktail: detailsDraft.asMocktail,
+    const orderId = selectedOrder.id;
+    editDetails(
+      {
+        orderId,
+        data: {
+          guestName: detailsDraft.guestName.trim() === "" ? null : detailsDraft.guestName.trim(),
+          comments: detailsDraft.comments.trim() === "" ? null : detailsDraft.comments.trim(),
+          asMocktail: detailsDraft.asMocktail,
+        },
       },
-    });
-    setEditingDetails(false);
+      {
+        // Keep the draft on failure.
+        onSuccess: () =>
+          setEditingOrderId((current) => (current === orderId ? null : current)),
+      },
+    );
   };
 
-  // Reset edit state when the drawer closes or order changes.
+  // Close the drawer for good once its order leaves the queue.
   useEffect(() => {
-    if (!selectedOrder) setEditingDetails(false);
-  }, [selectedOrder]);
+    if (selectedOrderId && !selectedOrder) setSelectedOrderId(null);
+  }, [selectedOrderId, selectedOrder]);
+
+  // Reset edit state when the drawer closes or the order changes.
+  useEffect(() => {
+    setEditingOrderId(null);
+  }, [selectedOrderId]);
 
   // Keyboard shortcuts: s = start oldest requested, d = serve oldest in-progress,
   // ? = show help. Skip when a text input has focus or the detail drawer is open
@@ -240,14 +256,6 @@ export default function QueuePage() {
       queryClient.invalidateQueries({ 
         predicate: (query) => query.queryKey[0] === "/api/drinks/all"
       });
-      
-      // Update selectedOrder state to reflect the change immediately in the drawer
-      if (selectedOrder && selectedOrder.drinkId === variables.drinkId) {
-        setSelectedOrder({
-          ...selectedOrder,
-          drinkIsOutOfStock: variables.isOutOfStock,
-        });
-      }
       
       toast({
         title: variables.isOutOfStock ? "Drink 86'd" : "Drink Restocked",
@@ -542,7 +550,7 @@ export default function QueuePage() {
                   className="h-10 text-sm"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSelectedOrder(order);
+                    setSelectedOrderId(order.id);
                   }}
                   data-testid={`mobile-button-details-${order.id}`}
                 >
@@ -741,7 +749,7 @@ export default function QueuePage() {
                                 ? { borderLeftColor: "transparent" }
                                 : undefined
                           }
-                          onClick={() => setSelectedOrder(order)}
+                          onClick={() => setSelectedOrderId(order.id)}
                         >
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <Checkbox
@@ -865,7 +873,7 @@ export default function QueuePage() {
         </Card>
 
         {/* Order Detail Drawer */}
-        <Sheet open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrder(null)}>
+        <Sheet open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrderId(null)}>
           <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
             {selectedOrder && (
               <>
@@ -971,7 +979,7 @@ export default function QueuePage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => setEditingDetails(false)}
+                              onClick={() => setEditingOrderId(null)}
                               data-testid="button-cancel-edit-details"
                             >
                               <X className="w-4 h-4 mr-1" />
@@ -1108,7 +1116,7 @@ export default function QueuePage() {
                         className="w-full"
                         onClick={() => {
                           markInProgress(selectedOrder.id);
-                          setSelectedOrder(null);
+                          setSelectedOrderId(null);
                         }}
                         disabled={inProgressPending}
                         data-testid="sheet-button-start-preparing"
@@ -1122,7 +1130,7 @@ export default function QueuePage() {
                         className="w-full"
                         onClick={() => {
                           markServed(selectedOrder.id);
-                          setSelectedOrder(null);
+                          setSelectedOrderId(null);
                         }}
                         disabled={servedPending}
                         data-testid="sheet-button-mark-served"
@@ -1158,7 +1166,7 @@ export default function QueuePage() {
                     <Button
                       variant="outline"
                       className="w-full"
-                      onClick={() => setSelectedOrder(null)}
+                      onClick={() => setSelectedOrderId(null)}
                       data-testid="sheet-button-close"
                     >
                       Close

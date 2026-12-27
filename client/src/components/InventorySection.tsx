@@ -47,6 +47,14 @@ export function InventorySection() {
     parLevel: 0,
     isActive: true,
   });
+  const emptyIngredient = {
+    name: "",
+    category: "",
+    unit: "units",
+    onHand: 0,
+    parLevel: 0,
+    isActive: true,
+  };
   const [scannerOpen, setScannerOpen] = useState(false);
   const [addFormOpen, setAddFormOpen] = useState(false);
 
@@ -98,15 +106,40 @@ export function InventorySection() {
 
   const handleSaveEdit = () => {
     if (!editingIngredient) return;
-    updateIngredient({
-      id: editingIngredient.id,
-      name: editForm.name,
-      category: editForm.category || null,
-      unit: editForm.unit,
-      onHand: editForm.onHand,
-      parLevel: editForm.parLevel,
-    });
-    setEditingIngredientId(null);
+    const savedId = editingIngredient.id;
+    updateIngredient(
+      {
+        id: savedId,
+        name: editForm.name,
+        category: editForm.category || null,
+        unit: editForm.unit,
+        onHand: editForm.onHand,
+        parLevel: editForm.parLevel,
+      },
+      {
+        onSuccess: () =>
+          setEditingIngredientId((current) => (current === savedId ? null : current)),
+      },
+    );
+  };
+
+  // The add form clears only once saved, so a refused save keeps what was typed.
+  // Anything typed while the save was in flight is kept too.
+  const addNewIngredient = (onAdded?: () => void) => {
+    if (!newIngredient.name.trim()) return;
+    const submitted = newIngredient;
+    createIngredient(
+      {
+        ...submitted,
+        category: submitted.category.trim() || null,
+      },
+      {
+        onSuccess: () => {
+          setNewIngredient((current) => (current === submitted ? emptyIngredient : current));
+          onAdded?.();
+        },
+      },
+    );
   };
 
   const handleDelete = (ingredientId: string) => {
@@ -227,21 +260,7 @@ export function InventorySection() {
             <div className="flex gap-2">
               <Button
                 data-testid="button-add-ingredient"
-                onClick={() => {
-                  if (!newIngredient.name.trim()) return;
-                  createIngredient({
-                    ...newIngredient,
-                    category: newIngredient.category.trim() || null,
-                  });
-                  setNewIngredient({
-                    name: "",
-                    category: "",
-                    unit: "units",
-                    onHand: 0,
-                    parLevel: 0,
-                    isActive: true,
-                  });
-                }}
+                onClick={() => addNewIngredient()}
                 disabled={createIngredientPending || !newIngredient.name.trim()}
               >
                 {createIngredientPending ? "Adding..." : "Add Ingredient"}
@@ -333,22 +352,7 @@ export function InventorySection() {
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     data-testid="mobile-button-add-ingredient"
-                    onClick={() => {
-                      if (!newIngredient.name.trim()) return;
-                      createIngredient({
-                        ...newIngredient,
-                        category: newIngredient.category.trim() || null,
-                      });
-                      setNewIngredient({
-                        name: "",
-                        category: "",
-                        unit: "units",
-                        onHand: 0,
-                        parLevel: 0,
-                        isActive: true,
-                      });
-                      setAddFormOpen(false);
-                    }}
+                    onClick={() => addNewIngredient(() => setAddFormOpen(false))}
                     disabled={createIngredientPending || !newIngredient.name.trim()}
                   >
                     {createIngredientPending ? "Adding..." : "Add"}

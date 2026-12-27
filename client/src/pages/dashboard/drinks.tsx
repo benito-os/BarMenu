@@ -3,6 +3,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { useDrinks } from "@/hooks/useDrinks";
 import { useIngredients } from "@/hooks/useIngredients";
 import { useMenus } from "@/hooks/useMenus";
+import { drinkUpdatePayload } from "@/lib/drinkForm";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -408,7 +409,7 @@ export default function DrinksPage() {
               className="h-8 w-8"
               onClick={(e) => {
                 e.stopPropagation();
-                updateDrink({ ...drink, isOutOfStock: !drink.isOutOfStock });
+                updateDrink({ id: drink.id, data: { isOutOfStock: !drink.isOutOfStock } });
               }}
               disabled={updateDrinkPending}
               data-testid={`button-86-drink-${drink.id}`}
@@ -439,24 +440,33 @@ export default function DrinksPage() {
   }
 
   const handleCreateDrink = createForm.handleSubmit((data) => {
-    createDrink(data);
-    // Reset to defaults but keep the selected menu so the bartender can keep
-    // adding drinks to the same menu without re-picking it.
-    const menuId = data.menuId;
-    createForm.reset({
-      ...defaultCreateValues,
-      menuId,
-      sortOrder: getNextSortOrder(menuId),
+    // Close and clear only once saved, so a refused save keeps what was typed.
+    createDrink(data, {
+      onSuccess: () => {
+        // Reset to defaults but keep the selected menu so the bartender can keep
+        // adding drinks to the same menu without re-picking it.
+        const menuId = data.menuId;
+        createForm.reset({
+          ...defaultCreateValues,
+          menuId,
+          sortOrder: getNextSortOrder(menuId),
+        });
+        setCreateDialogOpen(false);
+      },
     });
-    setCreateDialogOpen(false);
   });
 
   const handleUpdateDrink = editForm.handleSubmit((data) => {
     if (!editingDrink) return;
-    // updateDrink hook expects a DrinkAvailability — merge form values onto the
-    // original drink so we preserve id and any derived availability fields.
-    updateDrink({ ...editingDrink, ...data });
-    setEditingDrink(null);
+    const savedId = editingDrink.id;
+    updateDrink(
+      { id: savedId, data: drinkUpdatePayload(data, editingDrink) },
+      {
+        // Leave the dialog alone if it has since been opened on another drink.
+        onSuccess: () =>
+          setEditingDrink((current) => (current?.id === savedId ? null : current)),
+      },
+    );
   });
 
   return (

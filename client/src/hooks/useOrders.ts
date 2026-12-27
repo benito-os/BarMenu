@@ -116,6 +116,7 @@ export function useOrders(enabled = true) {
         description: "All served orders have been removed",
       });
     },
+    onError: onOrderChangeError,
   });
 
   return {

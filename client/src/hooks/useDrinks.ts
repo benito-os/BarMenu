@@ -2,7 +2,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { apiErrorMessage } from "@/lib/apiError";
-import type { DrinkAvailability } from "@shared/validation";
+import type { DrinkAvailability, InsertDrink } from "@shared/validation";
 
 export function useDrinks(menuId?: string, enabled = true) {
   const { toast } = useToast();
@@ -51,23 +51,14 @@ export function useDrinks(menuId?: string, enabled = true) {
   });
 
   const updateDrinkMutation = useMutation({
-    mutationFn: async (drink: DrinkAvailability) => {
-      const { id, menuId: dMenuId, name, section, description, recipe, style, temperature, 
-              isMocktail, canBeMocktail, isStirred, isShaken, baseSpirit, isActive, isOutOfStock, sortOrder, ingredientIds } = drink;
-      const updateData = { menuId: dMenuId, name, section, description, recipe, style, temperature, 
-                          isMocktail, canBeMocktail, isStirred, isShaken, baseSpirit, isActive, isOutOfStock, sortOrder, ingredientIds };
-      return apiRequest("PATCH", `/api/drinks/${id}`, updateData);
+    mutationFn: async ({ id, data }: { id: string; data: Partial<InsertDrink> }) => {
+      return apiRequest("PATCH", `/api/drinks/${id}`, data);
     },
-    onSuccess: (_data, drink) => {
-      const mId = drink.menuId || menuId;
-      if (mId) {
-        queryClient.invalidateQueries({ queryKey: ["/api/drinks/all", mId] });
-      } else {
-        // Invalidate all drinks queries across all menus when menuId is not specified
-        queryClient.invalidateQueries({ 
-          predicate: (query) => query.queryKey[0] === "/api/drinks/all"
-        });
-      }
+    onSuccess: () => {
+      // Every menu's list: a moved drink must also leave its old menu.
+      queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[0] === "/api/drinks/all",
+      });
       toast({
         title: "Drink Updated",
         description: "Drink has been updated successfully",

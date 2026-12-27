@@ -128,13 +128,19 @@ export default function MenusPage() {
       .map(section => section.trim())
       .filter(Boolean);
 
-    createMenu({
-      ...data,
-      sections: cleanedSections,
-    });
-    setCreateDialogOpen(false);
-
-    menuForm.reset();
+    // Close and clear only once saved, so a refused save keeps what was typed.
+    createMenu(
+      {
+        ...data,
+        sections: cleanedSections,
+      },
+      {
+        onSuccess: () => {
+          setCreateDialogOpen(false);
+          menuForm.reset();
+        },
+      },
+    );
   };
 
   // Sortable Section Item Component for Menu Editing
