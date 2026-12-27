@@ -163,6 +163,13 @@ describe("rowSaveError", () => {
     expect(rowSaveError(new Error("anything"))).toBe("could not be saved");
   });
 
+  it("turns the form's missing-menu and missing-ingredient refusals into the import's sentence", () => {
+    for (const code of ["MENU_NOT_FOUND", "INGREDIENT_NOT_FOUND"]) {
+      const refusal = new StorageError("That menu no longer exists. Reload the page and choose a menu.", { status: 400, code: code as "MENU_NOT_FOUND" });
+      expect(rowSaveError(refusal)).toMatch(/import menus and ingredients before drinks/);
+    }
+  });
+
   it("passes through a storage refusal, which is already a sentence", () => {
     const refusal = new StorageError("Drink is out of stock", { status: 400, code: "DRINK_OUT_OF_STOCK" });
     expect(rowSaveError(refusal)).toBe("Drink is out of stock");

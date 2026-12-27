@@ -170,14 +170,22 @@ export function buildOrderRow(obj: Row) {
  * neither readable nor something to send back; map the cases that happen in
  * practice and fall back to a plain sentence.
  */
+const MISSING_REFERENCE =
+  "refers to a menu, drink or ingredient that does not exist. Check the id columns; import menus and ingredients before drinks, and drinks before orders";
+
 export function rowSaveError(error: unknown): string {
-  if (isStorageError(error)) return error.message;
+  // The form's wording ("Reload the page and choose a menu") does not fit a
+  // file: for a missing menu or ingredient, say which file to import first.
+  if (isStorageError(error)) {
+    const code = error.options.code;
+    return code === "MENU_NOT_FOUND" || code === "INGREDIENT_NOT_FOUND" ? MISSING_REFERENCE : error.message;
+  }
   let current: unknown = error;
   for (let depth = 0; depth < 3 && current && typeof current === "object"; depth++) {
     const { code, cause } = current as { code?: unknown; cause?: unknown };
     if (code === "23505") return "already exists (a row with the same unique value is in the database)";
     if (code === "23503") {
-      return "refers to a menu, drink or ingredient that does not exist. Check the id columns; import menus and ingredients before drinks, and drinks before orders";
+      return MISSING_REFERENCE;
     }
     if (code === "22003") return "a number in this row is too large";
     current = cause;
