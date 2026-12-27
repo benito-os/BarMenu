@@ -47,6 +47,7 @@ export function parseWholeNumber(
   value: string | undefined,
   fallback: number,
   column: string,
+  options: { allowNegative?: boolean } = {},
 ): Parsed<number> {
   const cell = (value ?? "").trim();
   if (cell === "") return { ok: true, value: fallback };
@@ -54,10 +55,10 @@ export function parseWholeNumber(
     return { ok: false, error: `${column} must be a whole number, not "${value}"` };
   }
   const number = Number(cell);
-  if (number < 0) {
+  if (!options.allowNegative && number < 0) {
     return { ok: false, error: `${column} cannot be negative` };
   }
-  if (number > INT32_MAX) {
+  if (Math.abs(number) > INT32_MAX) {
     return { ok: false, error: `${column} is too large` };
   }
   return { ok: true, value: number };
@@ -116,7 +117,7 @@ export function buildDrinkRow(obj: Row) {
     if (!parsed.ok) return parsed.error;
     flags[column] = parsed.value;
   }
-  const sortOrder = parseWholeNumber(obj.sortOrder, 0, "sortOrder");
+  const sortOrder = parseWholeNumber(obj.sortOrder, 0, "sortOrder", { allowNegative: true });
   if (!sortOrder.ok) return sortOrder.error;
   return check(drinkCreateSchema, {
     menuId: obj.menuId,

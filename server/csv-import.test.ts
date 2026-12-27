@@ -50,8 +50,9 @@ describe("parseWholeNumber", () => {
     }
   });
 
-  it("refuses negatives, and numbers the database cannot hold", () => {
+  it("refuses negatives unless allowed, and numbers the database cannot hold", () => {
     expect(parseWholeNumber("-3", 0, "onHand")).toEqual({ ok: false, error: "onHand cannot be negative" });
+    expect(parseWholeNumber("-3", 0, "sortOrder", { allowNegative: true })).toEqual({ ok: true, value: -3 });
     expect(parseWholeNumber("3000000000", 0, "onHand")).toEqual({ ok: false, error: "onHand is too large" });
     expect(parseWholeNumber("2147483647", 0, "onHand")).toEqual({ ok: true, value: 2147483647 });
   });
@@ -106,7 +107,6 @@ describe("buildDrinkRow", () => {
   it("reports a bad flag or sort order by column", () => {
     expect(buildDrinkRow({ ...base, isShaken: "x" })).toBe('isShaken must be true or false, not "x"');
     expect(buildDrinkRow({ ...base, sortOrder: "first" })).toBe('sortOrder must be a whole number, not "first"');
-    expect(buildDrinkRow({ ...base, sortOrder: "-1" })).toBe("sortOrder cannot be negative");
     expect(buildDrinkRow({ ...base, name: "" })).toBe("menuId, name, and section are required");
   });
 });

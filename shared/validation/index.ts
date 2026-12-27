@@ -48,7 +48,6 @@ const drinkPosition = z.number().int().min(0, NEGATIVE_POSITION);
 const baseDrinkCreateSchema = insertDrinkSchema
   .extend({
     name: z.string().trim().min(1, "Drink name is required. Type a name for the drink."),
-    sortOrder: drinkPosition.max(2_147_483_647).optional(),
   })
   .strict();
 export const drinkCreateSchema = baseDrinkCreateSchema.extend({
