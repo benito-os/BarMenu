@@ -15,6 +15,7 @@ import { apiRequest, HttpError } from "@/lib/queryClient";
 import { buildOrderPayload, guestMenuQueryOptions, menuViewState, shouldRefetchMenuAfterOrderError } from "@/lib/guestMenu";
 import { addTrackedOrder } from "@/lib/orderCookies";
 import { OrderStatusBanner } from "@/components/OrderStatusBanner";
+import { useTrackedOrders } from "@/hooks/useTrackedOrders";
 import type { Menu, DrinkAvailability } from "@shared/validation";
 import { GUEST_NAME_MAX, ORDER_COMMENTS_MAX } from "@shared/validation";
 import { Home, Wine, Sparkles, Glasses, Check, Flame, Snowflake, ThermometerSun, Share2, QrCode, RefreshCw } from "lucide-react";
@@ -45,7 +46,9 @@ export default function MenuDetail() {
   const [, params] = useRoute("/menu/:slug");
   const slug = params?.slug;
   const { toast } = useToast();
-  const [orderedDrinks, setOrderedDrinks] = useState<Set<string>>(new Set());
+  // "Ordered" comes from the guest's active tracked orders, the same data the
+  // banner shows, so it survives a reload and clears once the drink is served.
+  const { rows: orderRows, orderedDrinkIds } = useTrackedOrders();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedDrinkId, setSelectedDrinkId] = useState<string | null>(null);
   // What opened each dialog. Radix only returns focus on close to a
@@ -124,11 +127,9 @@ export default function MenuDetail() {
           drinkName: drink?.name || "Unknown Drink",
           guestName: guestName,
           timestamp: Date.now(),
+          drinkId,
         });
       }
-      
-      // Update state in a batch to prevent race conditions
-      setOrderedDrinks(prev => new Set(prev).add(drinkId));
       
       // Use setTimeout to ensure dialog closes after state updates
       setTimeout(() => {
@@ -279,7 +280,7 @@ export default function MenuDetail() {
 
       <div className="max-w-6xl mx-auto px-6 py-12">
         {/* Order Status Banner - Shows active orders inline */}
-        <OrderStatusBanner />
+        <OrderStatusBanner rows={orderRows} />
         
         {viewState === "failed" ? (
           <div className="text-center py-16 space-y-4" role="alert" data-testid="menu-load-error">
@@ -354,7 +355,7 @@ export default function MenuDetail() {
                   {drinksBySection[section]
                     .sort((a, b) => a.sortOrder - b.sortOrder)
                     .map((drink) => {
-                      const isOrdered = orderedDrinks.has(drink.id);
+                      const isOrdered = orderedDrinkIds.has(drink.id);
                       const isUnavailable = !drink.isMakeable || drink.isOutOfStock;
                       
                       return (

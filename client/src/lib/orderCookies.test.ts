@@ -51,6 +51,24 @@ describe("parseTrackedOrders", () => {
     ]);
   });
 
+  it("keeps a drinkId, and still reads entries written without one", () => {
+    const withId = order(2, { drinkId: "drink-2" });
+    const old = order(1);
+    const parsed = parseTrackedOrders(cookie(serializeTrackedOrders([withId, old])));
+    expect(parsed).toEqual([withId, old]);
+    expect("drinkId" in parsed[1]).toBe(false);
+  });
+
+  it("drops a drinkId that is not a non-empty string", () => {
+    const parsed = parseTrackedOrders(
+      raw([
+        { orderId: "a", drinkName: "d", timestamp: 1, drinkId: 7 },
+        { orderId: "b", drinkName: "d", timestamp: 1, drinkId: "" },
+      ]),
+    );
+    expect(parsed.map((o) => "drinkId" in o)).toEqual([false, false]);
+  });
+
   it("finds the cookie among others and handles = inside the value", () => {
     const o = order(1, { guestName: "a=b=c" });
     const header = `x=1; ${cookie(serializeTrackedOrders([o]))}; y=2`;
@@ -88,6 +106,15 @@ describe("serializeTrackedOrders", () => {
     expect(parsed).toHaveLength(1);
     expect(parsed[0].orderId).toBe("id-1");
     expect(parsed[0].guestName!.length).toBeGreaterThan(0);
+  });
+
+  it("fits a full set of ordinary orders with drink ids in the byte budget", () => {
+    const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const orders = Array.from({ length: MAX_TRACKED_ORDERS }, (_, i) =>
+      order(i, { orderId: uuid(i), drinkId: uuid(100 + i) }),
+    );
+    const parsed = parseTrackedOrders(cookie(serializeTrackedOrders(orders)));
+    expect(parsed).toEqual(orders);
   });
 
   it("does not throw on lone surrogates", () => {
