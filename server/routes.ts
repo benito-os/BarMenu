@@ -34,6 +34,7 @@ import {
   orderStatusUpdateSchema,
   settingsUpdateSchema,
 } from "@shared/validation";
+import { publicDrink, publicSettings } from "./public-view";
 
 const MAX_CSV_ROWS = 5000;
 
@@ -93,6 +94,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     return res.status(401).json({ error: "Authentication required" });
   };
+
+  // For routes that answer both guests and the signed-in owner (server/public-view.ts).
+  const isOwner = (req: import("express").Request) => req.session?.isAuthenticated === true;
 
   // Read dashboard password from env. No source-code fallback — see fail-fast
   // check at boot in server/index.ts for production. In dev, a missing value
@@ -230,7 +234,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const drinks = await storage.getDrinksWithAvailability(menu.id, false);
-      res.json({ menu, drinks });
+      res.json({ menu, drinks: isOwner(req) ? drinks : drinks.map(publicDrink) });
     } catch (error) {
       console.error("Error fetching menu with drinks:", error);
       res.status(500).json({ error: "Failed to fetch menu" });
@@ -312,7 +316,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!query) return;
 
       const drinks = await storage.getDrinksWithAvailability(query.menuId, false);
-      res.json(drinks);
+      res.json(isOwner(req) ? drinks : drinks.map(publicDrink));
     } catch (error) {
       console.error("Error fetching drinks:", error);
       res.status(500).json({ error: "Failed to fetch drinks" });
@@ -340,11 +344,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!params) return;
       const drink = await storage.getDrinkById(params.id);
 
-      if (!drink) {
+      // A guest gets a hidden (inactive) drink as "not found", the same as
+      // the menu endpoints, which only list active drinks.
+      if (!drink || (!drink.isActive && !isOwner(req))) {
         return res.status(404).json({ error: "Drink not found" });
       }
-      
-      res.json(drink);
+
+      res.json(isOwner(req) ? drink : publicDrink(drink));
     } catch (error) {
       console.error("Error fetching drink:", error);
       res.status(500).json({ error: "Failed to fetch drink" });
@@ -813,10 +819,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============ SETTINGS ENDPOINTS ============
 
   // GET /api/settings - Get application settings
-  app.get("/api/settings", async (_req, res) => {
+  app.get("/api/settings", async (req, res) => {
     try {
       const settings = await storage.getSettings();
-      res.json(settings);
+      // Guests get branding only; the dashboard, signed in, gets all of it.
+      res.json(isOwner(req) ? settings : publicSettings(settings));
     } catch (error) {
       console.error("Error fetching settings:", error);
       res.status(500).json({ error: "Failed to fetch settings" });
