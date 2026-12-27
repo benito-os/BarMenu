@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { createCameraSession } from "@/lib/cameraSession";
+import { createSaveAttempts } from "@/lib/saveAttempts";
 
 interface ProductInfo {
   name: string;
@@ -21,18 +22,24 @@ interface ProductInfo {
 interface BarcodeScannerProps {
   open: boolean;
   onClose: () => void;
-  onAddIngredient: (ingredient: {
-    name: string;
-    category: string | null;
-    unit: string;
-    onHand: number;
-    parLevel: number;
-  }) => void;
+  /** Call onSuccess once the server has saved; on failure, do not call it. */
+  onAddIngredient: (
+    ingredient: {
+      name: string;
+      category: string | null;
+      unit: string;
+      onHand: number;
+      parLevel: number;
+    },
+    options: { onSuccess: () => void },
+  ) => void;
+  /** A create is still waiting for the server. */
+  adding: boolean;
 }
 
 type ScanState = "scanning" | "capturing" | "loading" | "result" | "not_found" | "no_barcode" | "error";
 
-export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScannerProps) {
+export function BarcodeScanner({ open, onClose, onAddIngredient, adding }: BarcodeScannerProps) {
   const { toast } = useToast();
   const [scanState, setScanState] = useState<ScanState>("scanning");
   const [productInfo, setProductInfo] = useState<ProductInfo | null>(null);
@@ -55,6 +62,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
     }),
   );
   const readerRef = useRef<BrowserMultiFormatReader | null>(null);
+  const [saveAttempts] = useState(createSaveAttempts);
 
   const lookupMutation = useMutation({
     mutationFn: async (barcode: string) => {
@@ -214,6 +222,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
 
   useEffect(() => {
     if (open) {
+      saveAttempts.abandon();
       setScanState("scanning");
       setProductInfo(null);
       setScannedBarcode("");
@@ -226,9 +235,10 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
         parLevel: 2,
       });
     }
-  }, [open]);
+  }, [open, saveAttempts]);
 
   const handleScanAgain = () => {
+    saveAttempts.abandon();
     stopCamera();
     setScanState("scanning");
     setProductInfo(null);
@@ -252,21 +262,26 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
       });
       return;
     }
-    onAddIngredient({
-      name: formData.name,
-      category: formData.category.trim() || null,
-      unit: formData.unit,
-      onHand: formData.onHand,
-      parLevel: formData.parLevel,
-    });
-    toast({
-      title: "Ingredient added",
-      description: `${formData.name} has been added to inventory.`,
-    });
-    onClose();
+    // The dialog closes only once saved, so a refused save keeps what was typed.
+    const isCurrent = saveAttempts.begin();
+    onAddIngredient(
+      {
+        name: formData.name,
+        category: formData.category.trim() || null,
+        unit: formData.unit,
+        onHand: formData.onHand,
+        parLevel: formData.parLevel,
+      },
+      {
+        onSuccess: () => {
+          if (isCurrent()) onClose();
+        },
+      },
+    );
   };
 
   const handleClose = () => {
+    saveAttempts.abandon();
     stopCamera();
     onClose();
   };
@@ -367,6 +382,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                   <Input
                     id="scan-name"
                     data-testid="input-scan-name"
+                    disabled={adding}
                     value={formData.name}
                     onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                     placeholder="Enter ingredient name"
@@ -378,6 +394,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                     <Input
                       id="scan-category"
                       data-testid="input-scan-category"
+                      disabled={adding}
                       value={formData.category}
                       onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value }))}
                       placeholder="Spirits"
@@ -388,6 +405,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                     <Input
                       id="scan-unit"
                       data-testid="input-scan-unit"
+                      disabled={adding}
                       value={formData.unit}
                       onChange={(e) => setFormData(prev => ({ ...prev, unit: e.target.value }))}
                       placeholder="bottles"
@@ -400,6 +418,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                     <Input
                       id="scan-on-hand"
                       data-testid="input-scan-on-hand"
+                      disabled={adding}
                       type="number"
                       value={formData.onHand}
                       onChange={(e) => setFormData(prev => ({ ...prev, onHand: Number(e.target.value) }))}
@@ -410,6 +429,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                     <Input
                       id="scan-par-level"
                       data-testid="input-scan-par-level"
+                      disabled={adding}
                       type="number"
                       value={formData.parLevel}
                       onChange={(e) => setFormData(prev => ({ ...prev, parLevel: Number(e.target.value) }))}
@@ -446,8 +466,8 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
                 <Camera className="h-4 w-4 mr-2" />
                 Scan Again
               </Button>
-              <Button onClick={handleAdd} data-testid="button-add-scanned">
-                Add to Inventory
+              <Button onClick={handleAdd} disabled={adding} data-testid="button-add-scanned">
+                {adding ? "Adding..." : "Add to Inventory"}
               </Button>
             </>
           )}
