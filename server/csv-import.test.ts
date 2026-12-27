@@ -50,9 +50,8 @@ describe("parseWholeNumber", () => {
     }
   });
 
-  it("refuses negatives unless allowed, and numbers the database cannot hold", () => {
+  it("refuses negatives, and numbers the database cannot hold", () => {
     expect(parseWholeNumber("-3", 0, "onHand")).toEqual({ ok: false, error: "onHand cannot be negative" });
-    expect(parseWholeNumber("-3", 0, "sortOrder", { allowNegative: true })).toEqual({ ok: true, value: -3 });
     expect(parseWholeNumber("3000000000", 0, "onHand")).toEqual({ ok: false, error: "onHand is too large" });
     expect(parseWholeNumber("2147483647", 0, "onHand")).toEqual({ ok: true, value: 2147483647 });
   });
@@ -107,6 +106,7 @@ describe("buildDrinkRow", () => {
   it("reports a bad flag or sort order by column", () => {
     expect(buildDrinkRow({ ...base, isShaken: "x" })).toBe('isShaken must be true or false, not "x"');
     expect(buildDrinkRow({ ...base, sortOrder: "first" })).toBe('sortOrder must be a whole number, not "first"');
+    expect(buildDrinkRow({ ...base, sortOrder: "-1" })).toBe("sortOrder cannot be negative");
     expect(buildDrinkRow({ ...base, name: "" })).toBe("menuId, name, and section are required");
   });
 });
@@ -168,6 +168,11 @@ describe("rowSaveError", () => {
       const refusal = new StorageError("That menu no longer exists. Reload the page and choose a menu.", { status: 400, code: code as "MENU_NOT_FOUND" });
       expect(rowSaveError(refusal)).toMatch(/import menus and ingredients before drinks/);
     }
+  });
+
+  it("names the column when a row asks for a mocktail the drink does not offer", () => {
+    const refusal = new StorageError("form wording", { status: 400, code: "MOCKTAIL_NOT_OFFERED" });
+    expect(rowSaveError(refusal)).toBe("this drink has no mocktail version. Set asMocktail to false");
   });
 
   it("passes through a storage refusal, which is already a sentence", () => {

@@ -47,7 +47,6 @@ export function parseWholeNumber(
   value: string | undefined,
   fallback: number,
   column: string,
-  options: { allowNegative?: boolean } = {},
 ): Parsed<number> {
   const cell = (value ?? "").trim();
   if (cell === "") return { ok: true, value: fallback };
@@ -55,10 +54,10 @@ export function parseWholeNumber(
     return { ok: false, error: `${column} must be a whole number, not "${value}"` };
   }
   const number = Number(cell);
-  if (!options.allowNegative && number < 0) {
+  if (number < 0) {
     return { ok: false, error: `${column} cannot be negative` };
   }
-  if (Math.abs(number) > INT32_MAX) {
+  if (number > INT32_MAX) {
     return { ok: false, error: `${column} is too large` };
   }
   return { ok: true, value: number };
@@ -117,7 +116,7 @@ export function buildDrinkRow(obj: Row) {
     if (!parsed.ok) return parsed.error;
     flags[column] = parsed.value;
   }
-  const sortOrder = parseWholeNumber(obj.sortOrder, 0, "sortOrder", { allowNegative: true });
+  const sortOrder = parseWholeNumber(obj.sortOrder, 0, "sortOrder");
   if (!sortOrder.ok) return sortOrder.error;
   return check(drinkCreateSchema, {
     menuId: obj.menuId,
@@ -178,6 +177,7 @@ export function rowSaveError(error: unknown): string {
   // file: for a missing menu or ingredient, say which file to import first.
   if (isStorageError(error)) {
     const code = error.options.code;
+    if (code === "MOCKTAIL_NOT_OFFERED") return "this drink has no mocktail version. Set asMocktail to false";
     return code === "MENU_NOT_FOUND" || code === "INGREDIENT_NOT_FOUND" ? MISSING_REFERENCE : error.message;
   }
   let current: unknown = error;

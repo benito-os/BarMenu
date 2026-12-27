@@ -92,3 +92,21 @@ describe("order detail edits", () => {
     expect(orderDetailsUpdateSchema.parse({ asMocktail: true })).toStrictEqual({ asMocktail: true });
   });
 });
+
+describe("drink position on create and update", () => {
+  const message = "A drink's position cannot be negative. Send a sortOrder of 0 or more.";
+  const drink = { menuId: "m1", name: "Negroni", section: "Stirred" };
+
+  it("refuses a negative or fractional sortOrder and accepts zero or none", () => {
+    for (const result of [
+      drinkCreateSchema.safeParse({ ...drink, sortOrder: -1 }),
+      drinkUpdateSchema.safeParse({ sortOrder: -1 }),
+    ]) {
+      expect(result.success ? "" : result.error.issues[0].message).toBe(message);
+    }
+    expect(drinkUpdateSchema.safeParse({ sortOrder: 1.5 }).success).toBe(false);
+    expect(drinkUpdateSchema.safeParse({ sortOrder: 3_000_000_000 }).success).toBe(false);
+    expect(drinkUpdateSchema.safeParse({ sortOrder: 0 }).success).toBe(true);
+    expect(drinkCreateSchema.safeParse(drink).success).toBe(true);
+  });
+});

@@ -41,10 +41,14 @@ export const menuUpdateSchema = menuFields
     message: "At least one menu field must be provided",
   });
 
+const NEGATIVE_POSITION = "A drink's position cannot be negative. Send a sortOrder of 0 or more.";
+const drinkPosition = z.number().int().min(0, NEGATIVE_POSITION);
+
 // A blank section is allowed: the dashboard offers it as "Not Specified".
 const baseDrinkCreateSchema = insertDrinkSchema
   .extend({
     name: z.string().trim().min(1, "Drink name is required. Type a name for the drink."),
+    sortOrder: drinkPosition.max(2_147_483_647).optional(),
   })
   .strict();
 export const drinkCreateSchema = baseDrinkCreateSchema.extend({
@@ -80,10 +84,7 @@ export const drinkReorderSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1, "id is required"),
-        sortOrder: z
-          .number()
-          .int()
-          .min(0, "A drink's position cannot be negative. Send a sortOrder of 0 or more."),
+        sortOrder: drinkPosition,
       }),
     )
     .nonempty("At least one drink reorder entry is required"),
