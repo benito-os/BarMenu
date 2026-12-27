@@ -118,9 +118,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST /api/auth/login - Dashboard login
   app.post("/api/auth/login", loginRateLimit, async (req, res) => {
     try {
-      const { username, password } = req.body;
+      const { username, password } = req.body ?? {};
 
-      if (!username || !password) {
+      // Both must be non-empty strings. A number or an object here used to
+      // reach Buffer.from and come back as a 500.
+      if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
         return res.status(400).json({ error: "Username and password are required" });
       }
 
@@ -135,14 +137,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       if (passwordMatches(password, DASHBOARD_PASSWORD)) {
-        req.session.isAuthenticated = true;
-        // Explicitly save session to ensure it persists
-        req.session.save((err) => {
-          if (err) {
-            console.error("Error saving session:", err);
+        // Start a new session id at login. Keeping whatever id the browser
+        // arrived with would let an id planted before login become a
+        // signed-in session.
+        req.session.regenerate((regenerateError) => {
+          if (regenerateError) {
+            console.error("Error starting session:", regenerateError);
             return res.status(500).json({ error: "Session save failed" });
           }
-          res.json({ success: true });
+          req.session.isAuthenticated = true;
+          // Explicitly save session to ensure it persists
+          req.session.save((err) => {
+            if (err) {
+              console.error("Error saving session:", err);
+              return res.status(500).json({ error: "Session save failed" });
+            }
+            res.json({ success: true });
+          });
         });
       } else {
         res.status(401).json({ error: "Invalid credentials" });
@@ -165,6 +176,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         console.error("Error destroying session:", err);
         return res.status(500).json({ error: "Logout failed" });
       }
+      // The server-side session is gone; remove the browser's cookie too,
+      // so it is not sent (and looked up) on every later request.
+      res.clearCookie("connect.sid", { path: "/" });
       res.json({ success: true });
     });
   });

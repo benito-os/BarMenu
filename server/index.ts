@@ -6,6 +6,7 @@ import { setupVite, serveStatic, log } from "./vite";
 import { pool } from "./db";
 import compression from "compression";
 import { securityHeaders } from "./security-headers";
+import { installBodyParsers } from "./body-parsers";
 import { shouldCompress } from "./static";
 
 const app = express();
@@ -43,13 +44,7 @@ declare module 'express-session' {
 // 2MB limit is sized for CSV imports (the largest legitimate payload); the
 // csvImportSchema in shared/validation enforces the same ceiling at the
 // application layer with a clean error message.
-app.use(express.json({
-  limit: "2mb",
-  verify: (req, _res, buf) => {
-    req.rawBody = buf;
-  }
-}));
-app.use(express.urlencoded({ extended: false }));
+installBodyParsers(app);
 
 // In production, secrets must be set in Replit Secrets — fail fast at boot
 // rather than silently running with hardcoded defaults.
