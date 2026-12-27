@@ -8,6 +8,7 @@ import {
   buildOrderPayload,
   guestMenuQueryOptions,
   menuViewState,
+  orderedSections,
   shouldRefetchMenuAfterOrderError,
 } from "./guestMenu";
 
@@ -18,6 +19,33 @@ describe("guestMenuQueryOptions", () => {
     expect(guestMenuQueryOptions("late-harvest").enabled).toBe(true);
     expect(guestMenuQueryOptions(undefined).enabled).toBe(false);
     expect(guestMenuQueryOptions("").enabled).toBe(false);
+  });
+
+  it("encodes the slug so the key still joins into a valid URL", () => {
+    expect(guestMenuQueryOptions("50% off").queryKey.join("/")).toBe("/api/menus/50%25%20off/full");
+    expect(guestMenuQueryOptions("café").queryKey.join("/")).toBe("/api/menus/caf%C3%A9/full");
+    expect(guestMenuQueryOptions("a b").queryKey[0]).toBe("/api/menus");
+  });
+});
+
+describe("orderedSections", () => {
+  it("keeps the owner's order, then adds the rest alphabetically", () => {
+    expect(orderedSections(["Stirred", "Shaken"], ["Zero", "Shaken", "Hot", "Stirred"])).toEqual([
+      "Stirred",
+      "Shaken",
+      "Hot",
+      "Zero",
+    ]);
+  });
+
+  it("lists a section entered twice only once, at its first position", () => {
+    expect(orderedSections(["Sours", "Tiki", "Sours"], ["Tiki", "Sours"])).toEqual(["Sours", "Tiki"]);
+  });
+
+  it("drops empty sections and sorts when the menu has no order", () => {
+    expect(orderedSections(["Empty", "Sours"], ["Sours"])).toEqual(["Sours"]);
+    expect(orderedSections(undefined, ["b", "a"])).toEqual(["a", "b"]);
+    expect(orderedSections([], ["b", "a"])).toEqual(["a", "b"]);
   });
 });
 

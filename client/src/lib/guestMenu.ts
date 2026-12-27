@@ -1,3 +1,4 @@
+import { encodeSlug } from "./menuUrl";
 import { HttpError } from "./queryClient";
 
 /**
@@ -11,7 +12,8 @@ export const GUEST_MENU_STALE_MS = 30_000;
 
 export function guestMenuQueryOptions(slug: string | undefined) {
   return {
-    queryKey: ["/api/menus", slug, "full"] as const,
+    // The default query function joins the key with "/" into the URL.
+    queryKey: ["/api/menus", slug && encodeSlug(slug), "full"] as const,
     enabled: !!slug,
     staleTime: GUEST_MENU_STALE_MS,
     refetchOnWindowFocus: true,
@@ -56,6 +58,17 @@ export function menuViewState(query: {
   if (query.isError) return "failed";
   if (query.isLoading) return "loading";
   return "missing";
+}
+
+/**
+ * Section headings in page order: the menu's own order first, then any section
+ * the menu does not list, alphabetically. Sections without drinks are left out,
+ * and a name entered twice appears once.
+ */
+export function orderedSections(menuSections: string[] | null | undefined, drinkSections: string[]): string[] {
+  const listed = (menuSections ?? []).filter((section) => drinkSections.includes(section));
+  const rest = drinkSections.filter((section) => !listed.includes(section)).sort();
+  return Array.from(new Set([...listed, ...rest]));
 }
 
 export interface OrderDraft {

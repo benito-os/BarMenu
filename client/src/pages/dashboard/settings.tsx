@@ -17,10 +17,13 @@ import {
 } from "@/components/ui/select";
 import { Clock, Save, Palette, Upload, Trash2, Type, QrCode, ShieldCheck } from "lucide-react";
 import { FONT_PRESETS, QR_STYLES } from "@shared/schema";
+import { useToast } from "@/hooks/use-toast";
+import { parseRateLimitInput } from "@/lib/rateLimitInput";
 
 export default function SettingsPage() {
   const { settings, settingsLoading, updateSettings, updateSettingsPending } = useSettings();
   const { uploadFile, isUploading } = useUpload();
+  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   // Queue settings state
@@ -35,22 +38,38 @@ export default function SettingsPage() {
   const [qrDotStyle, setQrDotStyle] = useState("dots");
   const [qrEyeStyle, setQrEyeStyle] = useState("rounded");
 
-  // Anti-spam state
-  const [orderRateLimitPerHour, setOrderRateLimitPerHour] = useState(10);
+  // Anti-spam state. Kept as text so the box can be empty while typing.
+  const [rateLimitText, setRateLimitText] = useState("10");
 
+  // One effect per field, keyed on the saved value: saving one card refetches
+  // the settings, and that must not reset unsaved edits in the other cards.
   useEffect(() => {
-    if (settings) {
-      setWarningMinutes(settings.waitingWarningMinutes);
-      setUrgentMinutes(settings.waitingUrgentMinutes);
-      setBrandingLogoUrl(settings.brandingLogoUrl);
-      setWelcomeMessage(settings.welcomeMessage || "");
-      setHeadlineFont(settings.headlineFont || "playfair");
-      setBodyFont(settings.bodyFont || "inter");
-      setQrDotStyle(settings.qrDotStyle || "dots");
-      setQrEyeStyle(settings.qrEyeStyle || "rounded");
-      setOrderRateLimitPerHour(settings.orderRateLimitPerHour ?? 10);
-    }
-  }, [settings]);
+    setWarningMinutes(settings.waitingWarningMinutes);
+  }, [settings.waitingWarningMinutes]);
+  useEffect(() => {
+    setUrgentMinutes(settings.waitingUrgentMinutes);
+  }, [settings.waitingUrgentMinutes]);
+  useEffect(() => {
+    setBrandingLogoUrl(settings.brandingLogoUrl);
+  }, [settings.brandingLogoUrl]);
+  useEffect(() => {
+    setWelcomeMessage(settings.welcomeMessage || "");
+  }, [settings.welcomeMessage]);
+  useEffect(() => {
+    setHeadlineFont(settings.headlineFont || "playfair");
+  }, [settings.headlineFont]);
+  useEffect(() => {
+    setBodyFont(settings.bodyFont || "inter");
+  }, [settings.bodyFont]);
+  useEffect(() => {
+    setQrDotStyle(settings.qrDotStyle || "dots");
+  }, [settings.qrDotStyle]);
+  useEffect(() => {
+    setQrEyeStyle(settings.qrEyeStyle || "rounded");
+  }, [settings.qrEyeStyle]);
+  useEffect(() => {
+    setRateLimitText(String(settings.orderRateLimitPerHour ?? 10));
+  }, [settings.orderRateLimitPerHour]);
 
   const handleSaveThresholds = () => {
     if (warningMinutes >= 1 && urgentMinutes >= 1 && urgentMinutes > warningMinutes) {
@@ -71,12 +90,20 @@ export default function SettingsPage() {
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+    // Clear the input so picking the same file again after a failure retries.
+    e.target.value = "";
+
     const response = await uploadFile(file);
     if (response?.objectPath) {
       const logoUrl = response.objectPath;
       setBrandingLogoUrl(logoUrl);
       updateSettings({ brandingLogoUrl: logoUrl });
+    } else {
+      toast({
+        title: "Error",
+        description: "Failed to upload logo. Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -103,12 +130,13 @@ export default function SettingsPage() {
     qrEyeStyle !== (settings?.qrEyeStyle || "rounded");
 
   // Anti-spam handlers
+  const orderRateLimitPerHour = parseRateLimitInput(rateLimitText);
   const handleSaveAntiSpam = () => {
-    updateSettings({ orderRateLimitPerHour });
+    if (orderRateLimitPerHour !== null) updateSettings({ orderRateLimitPerHour });
   };
   const hasAntiSpamChanges =
     orderRateLimitPerHour !== (settings?.orderRateLimitPerHour ?? 10);
-  const antiSpamValid = orderRateLimitPerHour >= 0 && orderRateLimitPerHour <= 1000;
+  const antiSpamValid = orderRateLimitPerHour !== null;
 
   return (
     <DashboardLayout>
@@ -413,10 +441,8 @@ export default function SettingsPage() {
                     type="number"
                     min={0}
                     max={1000}
-                    value={orderRateLimitPerHour}
-                    onChange={(e) =>
-                      setOrderRateLimitPerHour(parseInt(e.target.value) || 0)
-                    }
+                    value={rateLimitText}
+                    onChange={(e) => setRateLimitText(e.target.value)}
                     disabled={settingsLoading}
                     data-testid="input-order-rate-limit"
                     className="w-32"
