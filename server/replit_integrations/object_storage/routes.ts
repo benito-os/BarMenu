@@ -1,8 +1,8 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
+import { uploadSizeProblem } from "./serve-headers";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
 function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (req.session?.isAuthenticated) {
@@ -40,18 +40,21 @@ export function registerObjectStorageRoutes(app: Express): void {
    */
   app.post("/api/uploads/request-url", requireAuth, async (req, res) => {
     try {
-      const { name, size, contentType } = req.body;
+      const { name, size, contentType } = req.body ?? {};
 
-      if (!contentType || !ALLOWED_IMAGE_TYPES.includes(contentType)) {
+      if (typeof contentType !== "string" || !ALLOWED_IMAGE_TYPES.includes(contentType)) {
         return res.status(400).json({
           error: "Invalid file type. Allowed: JPEG, PNG, GIF, WebP",
         });
       }
 
-      if (size && size > MAX_FILE_SIZE) {
-        return res.status(400).json({
-          error: "File too large. Maximum size: 10MB",
-        });
+      // size was optional, and a missing, zero or non-numeric value skipped
+      // the limit. It is still only the client's claim (the upload itself
+      // goes straight to storage), but a request without a real size is
+      // refused.
+      const sizeProblem = uploadSizeProblem(size);
+      if (sizeProblem) {
+        return res.status(400).json({ error: sizeProblem });
       }
 
       if (!name) {
@@ -90,10 +93,12 @@ export function registerObjectStorageRoutes(app: Express): void {
       const objectFile = await objectStorageService.getObjectEntityFile(req.path);
       await objectStorageService.downloadObject(objectFile, res);
     } catch (error) {
-      console.error("Error serving object:", error);
+      // A missing object is an ordinary 404, not something to log: anyone
+      // can request any path here, and each miss used to write an error.
       if (error instanceof ObjectNotFoundError) {
         return res.status(404).json({ error: "Object not found" });
       }
+      console.error("Error serving object:", error);
       return res.status(500).json({ error: "Failed to serve object" });
     }
   });
