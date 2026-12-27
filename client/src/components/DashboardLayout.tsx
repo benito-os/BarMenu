@@ -11,15 +11,17 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ children }: DashboardLayoutProps) {
-  const { authStatus, authLoading, logout } = useDashboardAuth();
+  const { authStatus, authLoading, authFailed, logout } = useDashboardAuth();
   const [, setLocation] = useLocation();
 
-  // Redirect to login if not authenticated
+  // Redirect to login if not authenticated. A check that failed (no data at
+  // all) counts as not authenticated; otherwise the page would stay blank.
   useEffect(() => {
-    if (!authLoading && authStatus && !authStatus.isAuthenticated) {
+    const signedOut = authStatus ? !authStatus.isAuthenticated : authFailed;
+    if (!authLoading && signedOut) {
       setLocation("/dashboard-login");
     }
-  }, [authStatus, authLoading, setLocation]);
+  }, [authStatus, authLoading, authFailed, setLocation]);
 
   // Show loading only while initial auth check is in progress
   if (authLoading) {
