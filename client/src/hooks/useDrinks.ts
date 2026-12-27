@@ -96,7 +96,7 @@ export function useDrinks(menuId?: string, enabled = true) {
     onError: (error: any) => {
       toast({
         title: "Error",
-        description: `Failed to reorder drinks: ${error.message}`,
+        description: `Failed to reorder drinks: ${apiErrorMessage(error, "")}`,
         variant: "destructive",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/drinks/all", menuId] });
