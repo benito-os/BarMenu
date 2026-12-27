@@ -5,7 +5,9 @@ import { QueryClient, QueryObserver, focusManager } from "@tanstack/react-query"
 import { HttpError } from "./queryClient";
 import {
   GUEST_MENU_STALE_MS,
+  buildOrderPayload,
   guestMenuQueryOptions,
+  menuViewState,
   shouldRefetchMenuAfterOrderError,
 } from "./guestMenu";
 
@@ -122,5 +124,56 @@ describe("shouldRefetchMenuAfterOrderError", () => {
     expect(shouldRefetchMenuAfterOrderError(new HttpError(500, "boom"))).toBe(false);
     expect(shouldRefetchMenuAfterOrderError(new TypeError("Failed to fetch"))).toBe(false);
     expect(shouldRefetchMenuAfterOrderError(undefined)).toBe(false);
+  });
+});
+
+describe("menuViewState", () => {
+  const base = { isLoading: false, isError: false, isNotFound: false, hasData: false };
+
+  it("shows the skeleton while the first load is in flight", () => {
+    expect(menuViewState({ ...base, isLoading: true })).toBe("loading");
+  });
+
+  it("shows the menu once data is there", () => {
+    expect(menuViewState({ ...base, hasData: true })).toBe("menu");
+  });
+
+  it("offers a retry when the first load fails", () => {
+    expect(menuViewState({ ...base, isError: true })).toBe("failed");
+  });
+
+  it("keeps the last good menu when a background refetch fails", () => {
+    expect(menuViewState({ ...base, isError: true, hasData: true })).toBe("menu");
+  });
+
+  it("says the menu is missing on a 404 with no data", () => {
+    expect(menuViewState({ ...base, isError: true, isNotFound: true })).toBe("missing");
+  });
+
+  it("says the menu is missing when a refetch 404s over stale data (deleted while open)", () => {
+    expect(menuViewState({ ...base, isError: true, isNotFound: true, hasData: true })).toBe("missing");
+  });
+
+  it("falls back to missing when there is no data, no error and nothing loading", () => {
+    expect(menuViewState(base)).toBe("missing");
+  });
+});
+
+describe("buildOrderPayload", () => {
+  it("keeps asMocktail for a mocktail-capable drink and sends the other fields as given", () => {
+    expect(
+      buildOrderPayload({ id: "d1", canBeMocktail: true }, { guestName: "Alex", comments: "Extra ice", asMocktail: true }, "m1"),
+    ).toEqual({ drinkId: "d1", menuId: "m1", guestName: "Alex", comments: "Extra ice", asMocktail: true });
+  });
+
+  it("forces asMocktail false for a drink that cannot be a mocktail, even with a stale true flag", () => {
+    expect(buildOrderPayload({ id: "d2", canBeMocktail: false }, { asMocktail: true }, "m1").asMocktail).toBe(false);
+    expect(buildOrderPayload({ id: "d2" }, { asMocktail: true }, "m1").asMocktail).toBe(false);
+    expect(buildOrderPayload({ id: "d2", canBeMocktail: null }, { asMocktail: true }, "m1").asMocktail).toBe(false);
+  });
+
+  it("omits blank name and comments and defaults asMocktail to false", () => {
+    const payload = buildOrderPayload({ id: "d3", canBeMocktail: true }, { guestName: "", comments: "" }, undefined);
+    expect(payload).toEqual({ drinkId: "d3", menuId: undefined, guestName: undefined, comments: undefined, asMocktail: false });
   });
 });

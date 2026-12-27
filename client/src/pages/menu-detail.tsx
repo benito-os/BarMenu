@@ -12,13 +12,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, HttpError } from "@/lib/queryClient";
-import { guestMenuQueryOptions, shouldRefetchMenuAfterOrderError } from "@/lib/guestMenu";
+import { buildOrderPayload, guestMenuQueryOptions, menuViewState, shouldRefetchMenuAfterOrderError } from "@/lib/guestMenu";
 import { addTrackedOrder } from "@/lib/orderCookies";
 import { OrderStatusBanner } from "@/components/OrderStatusBanner";
 import type { Menu, DrinkAvailability } from "@shared/validation";
 import { GUEST_NAME_MAX, ORDER_COMMENTS_MAX } from "@shared/validation";
 import { Home, Wine, Sparkles, Glasses, Check, Flame, Snowflake, ThermometerSun, Share2, QrCode, RefreshCw } from "lucide-react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { BrandedQRCode } from "@/components/BrandedQRCode";
 
 /**
@@ -75,9 +75,24 @@ export default function MenuDetail() {
   // A 404 is a real "menu not found"; anything else (network, 5xx) is a
   // load failure the guest can retry. Keep the two apart so bar wifi
   // dropping out never reads as "this menu does not exist".
-  const menuMissing =
-    menuError && menuErrorObj instanceof HttpError && menuErrorObj.status === 404;
-  const loadFailed = menuError && !menuMissing;
+  const viewState = menuViewState({
+    isLoading,
+    isError: menuError,
+    isNotFound: menuErrorObj instanceof HttpError && menuErrorObj.status === 404,
+    hasData: !!menu,
+  });
+
+  // The order draft belongs to one opening of the dialog. Resetting it here,
+  // keyed on the dialog closing, covers every route (Cancel, Esc, tapping
+  // outside, a placed order) so nothing leaks into the next drink.
+  useEffect(() => {
+    if (!dialogOpen) {
+      setGuestName("");
+      setComments("");
+      setAsMocktail(false);
+      setSelectedDrinkId(null);
+    }
+  }, [dialogOpen]);
 
   const orderMutation = useMutation({
     mutationFn: async ({ 
@@ -91,13 +106,12 @@ export default function MenuDetail() {
       comments?: string; 
       asMocktail?: boolean;
     }) => {
-      const response = await apiRequest("POST", "/api/orders", {
-        drinkId,
-        menuId: menu?.id,
-        guestName: guestName || undefined,
-        comments: comments || undefined,
-        asMocktail: asMocktail || false,
-      });
+      const drink = drinks?.find(d => d.id === drinkId);
+      const response = await apiRequest(
+        "POST",
+        "/api/orders",
+        buildOrderPayload({ id: drinkId, canBeMocktail: drink?.canBeMocktail }, { guestName, comments, asMocktail }, menu?.id),
+      );
       return response.json();
     },
     onSuccess: (data: any, { drinkId, guestName }) => {
@@ -119,10 +133,6 @@ export default function MenuDetail() {
       // Use setTimeout to ensure dialog closes after state updates
       setTimeout(() => {
         setDialogOpen(false);
-        setGuestName("");
-        setComments("");
-        setAsMocktail(false);
-        setSelectedDrinkId(null);
         
         toast({
           title: "Order Placed!",
@@ -271,7 +281,7 @@ export default function MenuDetail() {
         {/* Order Status Banner - Shows active orders inline */}
         <OrderStatusBanner />
         
-        {loadFailed ? (
+        {viewState === "failed" ? (
           <div className="text-center py-16 space-y-4" role="alert" data-testid="menu-load-error">
             <p className="text-lg font-medium text-foreground">Couldn't load the menu</p>
             <p className="text-muted-foreground">
@@ -287,7 +297,7 @@ export default function MenuDetail() {
               Try again
             </Button>
           </div>
-        ) : isLoading ? (
+        ) : viewState === "loading" ? (
           <div className="space-y-8">
             <div className="text-center space-y-4">
               <Skeleton className="h-12 w-3/4 mx-auto" />
@@ -307,7 +317,7 @@ export default function MenuDetail() {
               ))}
             </div>
           </div>
-        ) : menu ? (
+        ) : viewState === "menu" && menu ? (
           <div className="space-y-12">
             {/* Menu Header - only show if no hero image */}
             {!menu.heroImageUrl && (
@@ -574,10 +584,6 @@ export default function MenuDetail() {
               className="min-h-11"
               onClick={() => {
                 setDialogOpen(false);
-                setGuestName("");
-                setComments("");
-                setAsMocktail(false);
-                setSelectedDrinkId(null);
               }}
               data-testid="button-cancel-order"
             >
