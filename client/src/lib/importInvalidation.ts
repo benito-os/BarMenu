@@ -5,6 +5,8 @@
  * Several keys carry a second element (a menu id), so callers should match on
  * `queryKey[0]` with a predicate instead of an exact key.
  */
+import { availabilityQueryPrefixes, isAvailabilityQuery } from "./availability";
+
 export type ImportEntity = "menus" | "drinks" | "ingredients" | "orders";
 
 export function queryKeyPrefixesForImport(entity: ImportEntity): string[] {
@@ -15,8 +17,13 @@ export function queryKeyPrefixesForImport(entity: ImportEntity): string[] {
       return ["/api/drinks/all", "/api/analytics"];
     case "ingredients":
       // Drink availability depends on ingredient stock.
-      return ["/api/ingredients", "/api/drinks/all"];
+      return ["/api/ingredients", ...availabilityQueryPrefixes()];
     case "orders":
       return ["/api/orders/queue", "/api/analytics"];
   }
+}
+
+export function isStaleAfterImport(entity: ImportEntity, queryKey: readonly unknown[]): boolean {
+  if (queryKeyPrefixesForImport(entity).includes(String(queryKey[0]))) return true;
+  return entity === "ingredients" && isAvailabilityQuery(queryKey);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queryKeyPrefixesForImport } from "./importInvalidation";
+import { isStaleAfterImport, queryKeyPrefixesForImport } from "./importInvalidation";
 
 describe("queryKeyPrefixesForImport", () => {
   it("menus refresh the menu list", () => {
@@ -20,5 +20,15 @@ describe("queryKeyPrefixesForImport", () => {
   it("orders refresh the queue and analytics", () => {
     // "/api/orders/queue": useOrders.ts; "/api/analytics": useAnalytics.ts
     expect(queryKeyPrefixesForImport("orders")).toEqual(["/api/orders/queue", "/api/analytics"]);
+  });
+});
+
+describe("isStaleAfterImport", () => {
+  it("an ingredients import also refreshes the guest menu", () => {
+    const guestMenu = ["/api/menus", "house", "full"];
+    expect(isStaleAfterImport("ingredients", guestMenu)).toBe(true);
+    expect(isStaleAfterImport("ingredients", ["/api/menus"])).toBe(false);
+    expect(isStaleAfterImport("ingredients", ["/api/drinks/all", "m1"])).toBe(true);
+    expect(isStaleAfterImport("orders", guestMenu)).toBe(false);
   });
 });

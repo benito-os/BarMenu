@@ -4,6 +4,8 @@ import { useDrinks } from "@/hooks/useDrinks";
 import { useIngredients } from "@/hooks/useIngredients";
 import { useMenus } from "@/hooks/useMenus";
 import { drinkUpdatePayload } from "@/lib/drinkForm";
+import { applyDrinkOrder, nextSortOrder, reorderSection } from "@/lib/drinkOrder";
+import { queryClient } from "@/lib/queryClient";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +33,6 @@ import {
   DragEndEvent,
 } from "@dnd-kit/core";
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -133,6 +134,14 @@ export default function DrinksPage() {
     bulkUpdatePending,
   } = useDrinks(selectedMenuId, !!selectedMenuId);
 
+  // Read from the cache, so any menu loaded so far counts, not only the one shown.
+  const getNextSortOrder = useCallback((menuId: string) => {
+    if (!menuId) return 0;
+    return nextSortOrder(
+      queryClient.getQueryData<DrinkAvailability[]>(["/api/drinks/all", menuId]),
+    );
+  }, []);
+
   // Set default menu, and seed the create form's menuId once menus load.
   useEffect(() => {
     if (!selectedMenuId && !menusLoading && defaultMenu) {
@@ -161,9 +170,10 @@ export default function DrinksPage() {
     setSelectedDrinks(new Set());
   }, [selectedMenuId]);
 
+  const createMenuId = createForm.watch("menuId");
+
   // Watch the create form's menuId so we can refresh sortOrder (and reset the
   // section if the new menu doesn't have the old one) when it changes.
-  const createMenuId = createForm.watch("menuId");
   useEffect(() => {
     if (createMenuId) {
       createForm.setValue("sortOrder", getNextSortOrder(createMenuId));
@@ -201,12 +211,15 @@ export default function DrinksPage() {
     }
   }, [editingDrink]);
 
-  const getNextSortOrder = useCallback((menuId: string) => {
-    if (!menuId) return 0;
-    const drinksForMenu = localDrinks?.filter(drink => drink.menuId === menuId) || [];
-    const maxSortOrder = drinksForMenu.reduce((max, drink) => Math.max(max, drink.sortOrder || 0), 0);
-    return maxSortOrder + 1;
-  }, [localDrinks]);
+  // The menu's drinks may arrive or change after the form was seeded. Follow
+  // them unless a position has been typed in.
+  const createNextSortOrder = getNextSortOrder(createMenuId);
+  const sortOrderTyped = !!createForm.formState.dirtyFields.sortOrder;
+  useEffect(() => {
+    if (createMenuId && !sortOrderTyped) {
+      createForm.setValue("sortOrder", createNextSortOrder);
+    }
+  }, [createNextSortOrder]);
 
   // Sensors for drag and drop
   const sensors = useSensors(
@@ -264,26 +277,14 @@ export default function DrinksPage() {
       return;
     }
 
-    const sectionDrinks = sectionedDrinks.get(sectionKey) || [];
-    const oldIndex = sectionDrinks.findIndex(d => d.id === active.id);
-    const newIndex = sectionDrinks.findIndex(d => d.id === over.id);
+    const updates = reorderSection(
+      sectionedDrinks.get(sectionKey) || [],
+      String(active.id),
+      String(over.id),
+    );
+    if (updates.length === 0) return;
 
-    if (oldIndex === -1 || newIndex === -1) {
-      console.error("Could not find drink indices for reorder in section", sectionKey);
-      return;
-    }
-
-    const reorderedSection = arrayMove(sectionDrinks, oldIndex, newIndex);
-    const updatedSections = new Map(sectionedDrinks);
-    updatedSections.set(sectionKey, reorderedSection);
-
-    const recombined = sectionOrder.flatMap(section => updatedSections.get(section) || []);
-    const updates = recombined.map((drink, index) => ({
-      id: drink.id,
-      sortOrder: index,
-    }));
-
-    setLocalDrinks(recombined);
+    setLocalDrinks((current) => applyDrinkOrder(current, updates));
     reorderDrinks(updates);
   };
 
@@ -449,7 +450,8 @@ export default function DrinksPage() {
         createForm.reset({
           ...defaultCreateValues,
           menuId,
-          sortOrder: getNextSortOrder(menuId),
+          // The new drink may not be in the cache yet.
+          sortOrder: Math.max(getNextSortOrder(menuId), (data.sortOrder ?? 0) + 1),
         });
         setCreateDialogOpen(false);
       },
