@@ -40,13 +40,18 @@ import { publicDrink, publicSettings } from "./public-view";
 const MAX_CSV_ROWS = 5000;
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // `details` (the validator's issue list, ids from storage) is for the
+  // signed-in owner. Guests get the sentence in `error`.
+  const ownerDetails = (res: Response, details: unknown) =>
+    isOwner(res.req) ? { details } : {};
+
   const respondValidationError = (
     res: Response,
     error: unknown,
     message: string,
   ) => {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: message, details: error.issues });
+      return res.status(400).json({ error: message, ...ownerDetails(res, error.issues) });
     }
 
     return res.status(400).json({ error: message });
@@ -70,14 +75,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return result.data;
   };
 
-  const mapStorageError = (error: unknown) => {
+  const mapStorageError = (error: unknown, res: Response) => {
     if (isStorageError(error)) {
       return {
         status: error.options.status,
         body: {
           error: error.message,
           code: error.options.code,
-          details: error.options.context,
+          ...ownerDetails(res, error.options.context),
         },
       } as const;
     }
@@ -252,7 +257,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       // A slug another menu already uses is a 409 with a message the owner
       // can act on, not a 500.
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error creating menu:", error);
       res.status(500).json({ error: "Failed to create menu" });
@@ -275,7 +280,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       // A slug another menu already uses is a 409 with a message the owner
       // can act on, not a 500.
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error updating menu:", error);
       res.status(500).json({ error: "Failed to update menu" });
@@ -290,6 +295,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.deleteMenu(params.id);
       res.json({ success: true });
     } catch (error) {
+      const mapped = mapStorageError(error, res);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error deleting menu:", error);
       res.status(500).json({ error: "Failed to delete menu" });
     }
@@ -303,7 +310,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const copy = await storage.duplicateMenu(params.id);
       res.status(201).json(copy);
     } catch (error) {
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error duplicating menu:", error);
       res.status(500).json({ error: "Failed to duplicate menu" });
@@ -369,7 +376,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const drink = await storage.saveDrinkWithIngredients(drinkData, ingredientIds);
       res.status(201).json(drink);
     } catch (error) {
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error creating drink:", error);
       res.status(500).json({ error: "Failed to create drink" });
@@ -385,7 +392,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.reorderDrinks(payload.drinks);
       res.json({ success: true });
     } catch (error) {
-      const mappedError = mapStorageError(error);
+      const mappedError = mapStorageError(error, res);
       if (mappedError) {
         console.warn("Reorder drinks failed", mappedError);
         return res.status(mappedError.status).json(mappedError.body);
@@ -405,7 +412,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.bulkDeleteDrinks(payload.drinkIds);
       res.json({ success: true, deleted: payload.drinkIds.length });
     } catch (error) {
-      const mappedError = mapStorageError(error);
+      const mappedError = mapStorageError(error, res);
       if (mappedError) {
         console.warn("Bulk delete failed", mappedError);
         return res.status(mappedError.status).json(mappedError.body);
@@ -425,7 +432,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.bulkUpdateDrinks(payload.drinkIds, payload.isActive);
       res.json({ success: true, updated: payload.drinkIds.length });
     } catch (error) {
-      const mappedError = mapStorageError(error);
+      const mappedError = mapStorageError(error, res);
       if (mappedError) {
         console.warn("Bulk update failed", mappedError);
         return res.status(mappedError.status).json(mappedError.body);
@@ -444,7 +451,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const copy = await storage.duplicateDrink(params.id);
       res.status(201).json(copy);
     } catch (error) {
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error duplicating drink:", error);
       res.status(500).json({ error: "Failed to duplicate drink" });
@@ -466,7 +473,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(drink);
     } catch (error) {
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error updating drink:", error);
       res.status(500).json({ error: "Failed to update drink" });
@@ -524,6 +531,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.deleteIngredient(params.id);
       res.status(204).send();
     } catch (error) {
+      const mapped = mapStorageError(error, res);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error deleting ingredient:", error);
       res.status(500).json({ error: "Failed to delete ingredient" });
     }
@@ -622,7 +631,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // ingredient between the guest's page load and their tap. Surface that
       // as a 4xx with its message instead of a generic 500 so the guest sees
       // "Drink is out of stock" rather than "try again".
-      const mapped = mapStorageError(error);
+      const mapped = mapStorageError(error, res);
       if (mapped) {
         refused();
         return res.status(mapped.status).json(mapped.body);
