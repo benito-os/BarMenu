@@ -23,6 +23,7 @@ export function InventorySection() {
     createIngredientPending, 
     updateIngredient, 
     updateIngredientPending,
+    adjustStock,
     deleteIngredient,
     deleteIngredientPending
   } = useIngredients();
@@ -454,12 +455,9 @@ export function InventorySection() {
                               variant="outline"
                               className="h-8 w-8"
                               onClick={() => {
-                                updateIngredient({
-                                  id: item.id,
-                                  onHand: Math.max(0, item.onHand - 1),
-                                });
+                                adjustStock(item.id, -1);
                               }}
-                              disabled={updateIngredientPending || item.onHand <= 0}
+                              disabled={item.onHand <= 0}
                               data-testid={`mobile-button-decrement-${item.id}`}
                             >
                               <Minus className="h-3 w-3" />
@@ -475,12 +473,8 @@ export function InventorySection() {
                               variant="outline"
                               className="h-8 w-8"
                               onClick={() => {
-                                updateIngredient({
-                                  id: item.id,
-                                  onHand: item.onHand + 1,
-                                });
+                                adjustStock(item.id, 1);
                               }}
-                              disabled={updateIngredientPending}
                               data-testid={`mobile-button-increment-${item.id}`}
                             >
                               <Plus className="h-3 w-3" />
