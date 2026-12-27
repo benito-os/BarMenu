@@ -41,7 +41,12 @@ export const menuUpdateSchema = menuFields
     message: "At least one menu field must be provided",
   });
 
-const baseDrinkCreateSchema = insertDrinkSchema.strict();
+// A blank section is allowed: the dashboard offers it as "Not Specified".
+const baseDrinkCreateSchema = insertDrinkSchema
+  .extend({
+    name: z.string().trim().min(1, "Drink name is required. Type a name for the drink."),
+  })
+  .strict();
 export const drinkCreateSchema = baseDrinkCreateSchema.extend({
   ingredientIds: z.array(z.string().min(1)).optional(),
 });
@@ -55,7 +60,14 @@ export const drinkUpdateSchema = baseDrinkCreateSchema
     message: "At least one drink field must be provided",
   });
 
-export const ingredientCreateSchema = insertIngredientSchema.strict();
+const stockLevel = (message: string) => z.number().int().min(0, message).max(2_147_483_647).optional();
+
+export const ingredientCreateSchema = insertIngredientSchema
+  .extend({
+    onHand: stockLevel("On hand cannot be negative. Enter 0 or more."),
+    parLevel: stockLevel("Par level cannot be negative. Enter 0 or more."),
+  })
+  .strict();
 export const ingredientUpdateSchema = ingredientCreateSchema
   .partial()
   .strict()
@@ -68,7 +80,10 @@ export const drinkReorderSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1, "id is required"),
-        sortOrder: z.number().int(),
+        sortOrder: z
+          .number()
+          .int()
+          .min(0, "A drink's position cannot be negative. Send a sortOrder of 0 or more."),
       }),
     )
     .nonempty("At least one drink reorder entry is required"),
@@ -119,12 +134,22 @@ export const orderStatusUpdateSchema = z.object({
   status: z.enum(["requested", "in_progress", "served", "cancelled"]),
 });
 
+// Trimmed; a blank value clears the field, as when the order was placed
+// without it.
+const clearableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => (value === "" ? null : value))
+    .nullable();
+
 // Edit guest-facing details on a pre-served order. Each field is optional;
 // at least one must be present (refined below).
 export const orderDetailsUpdateSchema = z
   .object({
-    guestName: z.string().max(GUEST_NAME_MAX).nullable(),
-    comments: z.string().max(ORDER_COMMENTS_MAX).nullable(),
+    guestName: clearableText(GUEST_NAME_MAX),
+    comments: clearableText(ORDER_COMMENTS_MAX),
     asMocktail: z.boolean(),
   })
   .partial()
@@ -172,7 +197,16 @@ export const settingsUpdateSchema = z
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one setting field must be provided",
-  });
+  })
+  .refine(
+    ({ waitingWarningMinutes: warning, waitingUrgentMinutes: urgent }) =>
+      warning === undefined || urgent === undefined || warning <= urgent,
+    {
+      path: ["waitingWarningMinutes"],
+      message:
+        "The warning time cannot be longer than the urgent time. Set the warning time to the urgent time or less.",
+    },
+  );
 
 export const csvImportSchema = z.object({
   csv: z

@@ -157,7 +157,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteMenu(id: string): Promise<void> {
-    await db.delete(menus).where(eq(menus.id, id));
+    const deleted = await db.delete(menus).where(eq(menus.id, id)).returning({ id: menus.id });
+    if (deleted.length === 0) {
+      throw new StorageError("Menu not found. It may already have been deleted. Reload the page.", {
+        status: 404,
+        code: "MENU_NOT_FOUND",
+        context: { id },
+      });
+    }
   }
 
   // Deep-copy a menu (including its drinks and the drink-ingredient links)
@@ -169,7 +176,7 @@ export class DatabaseStorage implements IStorage {
       if (!source) {
         throw new StorageError("Menu not found", {
           status: 404,
-          code: "DRINK_NOT_FOUND", // reuse — TODO: add MENU_NOT_FOUND
+          code: "MENU_NOT_FOUND",
           context: { id },
         });
       }
@@ -626,7 +633,7 @@ export class DatabaseStorage implements IStorage {
 
   async updateOrderStatus(id: string, status: string, completedAt?: Date): Promise<Order | undefined> {
     const updateData: any = { status };
-    if (completedAt || status === "served") {
+    if (completedAt || status === "served" || status === "cancelled") {
       updateData.completedAt = completedAt || new Date();
     }
 
@@ -657,7 +664,7 @@ export class DatabaseStorage implements IStorage {
     if (orderIds.length === 0 || from.length === 0) return 0;
 
     const updateData: any = { status };
-    if (status === "served") {
+    if (status === "served" || status === "cancelled") {
       updateData.completedAt = new Date();
     }
 
@@ -723,7 +730,17 @@ export class DatabaseStorage implements IStorage {
     // First delete drink-ingredient associations to avoid orphaned references
     await db.delete(drinkIngredients).where(eq(drinkIngredients.ingredientId, id));
     // Then delete the ingredient
-    await db.delete(ingredients).where(eq(ingredients.id, id));
+    const deleted = await db
+      .delete(ingredients)
+      .where(eq(ingredients.id, id))
+      .returning({ id: ingredients.id });
+    if (deleted.length === 0) {
+      throw new StorageError("Ingredient not found. It may already have been deleted. Reload the page.", {
+        status: 404,
+        code: "INGREDIENT_NOT_FOUND",
+        context: { id },
+      });
+    }
   }
 
   async getDrinksWithAvailability(menuId: string, includeInactive = false): Promise<(Drink & {
@@ -773,7 +790,9 @@ export class DatabaseStorage implements IStorage {
           : and(eq(drinks.menuId, menuId), eq(drinks.isActive, true)),
       )
       .groupBy(drinks.id)
-      .orderBy(drinks.section, drinks.sortOrder);
+      // name and id break ties, so drinks that share a position come back in
+      // the same order on every request.
+      .orderBy(drinks.section, drinks.sortOrder, drinks.name, drinks.id);
 
     return results.map((drink) => ({
       ...drink,
