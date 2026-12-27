@@ -8,6 +8,7 @@ import {
   getObjectAclPolicy,
   setObjectAclPolicy,
 } from "./objectAcl";
+import { objectServeHeaders } from "./serve-headers";
 
 const REPLIT_SIDECAR_ENDPOINT = "http://127.0.0.1:1106";
 
@@ -103,13 +104,15 @@ export class ObjectStorageService {
       const aclPolicy = await getObjectAclPolicy(file);
       const isPublic = aclPolicy?.visibility === "public";
       // Set appropriate headers
-      res.set({
-        "Content-Type": metadata.contentType || "application/octet-stream",
-        "Content-Length": metadata.size,
-        "Cache-Control": `${
-          isPublic ? "public" : "private"
-        }, max-age=${cacheTtlSec}`,
-      });
+      // Only image types are served as themselves; see serve-headers.ts.
+      res.set(
+        objectServeHeaders({
+          storedContentType: metadata.contentType,
+          size: metadata.size,
+          isPublic,
+          cacheTtlSec,
+        }),
+      );
 
       // Stream the file to the response
       const stream = file.createReadStream();
