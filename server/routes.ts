@@ -340,10 +340,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validatedData = validate(drinkCreateSchema, req.body, res, "Invalid drink data");
       if (!validatedData) return;
       const { ingredientIds = [], ...drinkData } = validatedData;
-      const drink = await storage.createDrink(drinkData);
-      await storage.setDrinkIngredients(drink.id, ingredientIds);
+      // One transaction: the drink and its ingredient links are saved
+      // together or not at all.
+      const drink = await storage.saveDrinkWithIngredients(drinkData, ingredientIds);
       res.status(201).json(drink);
     } catch (error) {
+      const mapped = mapStorageError(error);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error creating drink:", error);
       res.status(500).json({ error: "Failed to create drink" });
     }
@@ -433,15 +436,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updateData) return;
 
       const { ingredientIds, ...drinkUpdates } = updateData;
-      const drink = await storage.updateDrink(params.id, drinkUpdates);
+      const drink = await storage.updateDrinkWithIngredients(params.id, drinkUpdates, ingredientIds);
       if (!drink) {
         return res.status(404).json({ error: "Drink not found" });
       }
-      if (ingredientIds) {
-        await storage.setDrinkIngredients(params.id, ingredientIds);
-      }
       res.json(drink);
     } catch (error) {
+      const mapped = mapStorageError(error);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error updating drink:", error);
       res.status(500).json({ error: "Failed to update drink" });
     }
