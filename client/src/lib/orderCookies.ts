@@ -7,6 +7,8 @@ export interface TrackedOrder {
   drinkName: string;
   guestName?: string;
   timestamp: number;
+  /** Absent in cookies written before this field existed. */
+  drinkId?: string;
 }
 
 // Browsers drop a cookie write over ~4096 bytes (name + value + attributes).
@@ -81,6 +83,8 @@ export function parseTrackedOrders(cookieString: string): TrackedOrder[] {
       timestamp: typeof e.timestamp === "number" && Number.isFinite(e.timestamp) ? e.timestamp : 0,
     };
     if (guestName !== undefined) order.guestName = guestName;
+    const drinkId = asString(e.drinkId);
+    if (drinkId) order.drinkId = drinkId;
     orders.push(order);
   }
   return orders;
