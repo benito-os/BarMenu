@@ -8,6 +8,7 @@ import compression from "compression";
 import { securityHeaders } from "./security-headers";
 import { installBodyParsers } from "./body-parsers";
 import { shouldCompress } from "./static";
+import { startupWarnings } from "./startup-checks";
 
 const app = express();
 app.disable("x-powered-by");
@@ -59,6 +60,11 @@ if (process.env.NODE_ENV === "production") {
       "DASHBOARD_PASSWORD must be set in production (configure it in Replit Secrets)",
     );
   }
+}
+
+// Weak but working configuration: say so once in the log (server/startup-checks.ts).
+for (const warning of startupWarnings(process.env)) {
+  console.warn(`[config] ${warning}`);
 }
 
 // Session setup for dashboard authentication (after body parsers).

@@ -184,8 +184,18 @@ npm run dev              # http://localhost:5000, Vite middleware mode
 ```
 
 Production: `npm run build && NODE_ENV=production npm run start`. Put it
-behind any TLS-terminating proxy; the server already trusts one proxy hop
-in production and sets `secure` cookies.
+behind exactly one TLS-terminating proxy.
+
+- The server trusts one proxy hop (`trust proxy = 1` in `server/index.ts`),
+  which is what Replit provides. With no proxy, or with two (a CDN in front
+  of a load balancer), the login and order rate limits see the wrong
+  address: change that number to match your setup.
+- The login cookie is marked `secure` only when `NODE_ENV=production`.
+  `npm run start` sets it; a custom start command must set it too.
+- Use a dashboard password of at least 12 characters and a session secret
+  of at least 32. The server logs a `[config]` warning at start-up when
+  either is shorter, and when a published Replit deployment is not in
+  production mode. It never logs the values.
 
 What changes off Replit:
 
@@ -206,6 +216,7 @@ What changes off Replit:
 |---------|-------|-----|
 | Landing page shows "Couldn't load the menus" | tables missing | `npm run db:push` |
 | Server exits at boot with `SESSION_SECRET must be set` | production without secrets | add both secrets, redeploy |
+| A `[config]` line in the server log at start-up | a short password or secret, or a deployment not in production mode | follow the sentence in the log line, republish |
 | Login returns "Login is not configured" | `DASHBOARD_PASSWORD` unset in the workspace | add the secret, restart |
 | Logged in, then bounced back to login | cookies blocked in the Replit webview | open the URL in a normal browser tab |
 | Upload button errors | object storage not configured | step 3, optional part; or paste a URL |
