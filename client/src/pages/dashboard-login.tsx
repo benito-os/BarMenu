@@ -32,6 +32,10 @@ export default function DashboardLogin() {
       // only sync after a second click. setQueryData fixes the race
       // synchronously and lets us drop the 100ms setTimeout hack.
       queryClient.setQueryData(["/api/auth/check"], { isAuthenticated: true });
+      // Settings fetched before login are the guest view (branding only).
+      // Drop them so the dashboard loads the full settings, not a cached
+      // partial copy that lacks the queue thresholds and the rate limit.
+      queryClient.resetQueries({ queryKey: ["/api/settings"] });
       setLocation("/dashboard");
     },
     onError: (error: any) => {
