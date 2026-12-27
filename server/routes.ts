@@ -614,6 +614,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // A guarded order write changed nothing: between this request's read and
+  // its write, the order was served, cancelled or cleared from another tab
+  // or device. Say which, so the dashboard can refresh instead of showing
+  // an empty success.
+  const respondOrderMoved = async (res: Response, id: string, action: "edit" | "update") => {
+    const now = await storage.getOrderById(id);
+    if (!now) return res.status(404).json({ error: "Order not found" });
+    return res.status(409).json({
+      error: `This order was just ${now.status === "in_progress" ? "started" : now.status} somewhere else, so it was not ${action === "edit" ? "edited" : "changed"}. Refresh the queue.`,
+      status: now.status,
+    });
+  };
+
   // GET /api/orders/queue - Get live queue of pending orders
   app.get("/api/orders/queue", requireAuth, async (req, res) => {
     try {
@@ -693,6 +706,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const updated = await storage.updateOrderDetails(params.id, body);
+      if (!updated) return respondOrderMoved(res, params.id, "edit");
       res.json(updated);
     } catch (error) {
       console.error("Error updating order details:", error);
@@ -727,7 +741,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         body.status,
         body.status === "served" ? new Date() : undefined
       );
-      
+      if (!order) return respondOrderMoved(res, params.id, "update");
+
       res.json(order);
     } catch (error) {
       console.error("Error updating order:", error);

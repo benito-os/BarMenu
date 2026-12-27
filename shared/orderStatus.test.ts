@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_STATUSES, allowedTransitions, canTransition, statusesThatCanBecome } from "./orderStatus";
+import { OPEN_ORDER_STATUSES, ORDER_STATUSES, allowedTransitions, canTransition, statusesThatCanBecome } from "./orderStatus";
 
 describe("order workflow", () => {
   it("moves forward one step at a time", () => {
@@ -30,6 +30,10 @@ describe("order workflow", () => {
     expect(allowedTransitions("bogus")).toEqual([]);
     expect(canTransition("bogus", "served")).toBe(false);
     expect(canTransition("requested", "bogus")).toBe(false);
+  });
+
+  it("knows which statuses are still open (what a details edit is guarded by)", () => {
+    expect(OPEN_ORDER_STATUSES).toEqual(["requested", "in_progress"]);
   });
 
   it("lists which statuses can become a target (what the batch update filters on)", () => {

@@ -15,6 +15,11 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   cancelled: [],
 };
 
+/** Statuses that are not final: the order is still in the queue. */
+export const OPEN_ORDER_STATUSES = ORDER_STATUSES.filter(
+  (status) => ORDER_TRANSITIONS[status].length > 0,
+);
+
 const isOrderStatus = (value: string): value is OrderStatus =>
   (ORDER_STATUSES as readonly string[]).includes(value);
 

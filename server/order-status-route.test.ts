@@ -10,6 +10,7 @@ const storage = vi.hoisted(() => ({
   getOrderById: vi.fn(),
   updateOrderStatus: vi.fn(),
   batchUpdateOrderStatus: vi.fn(),
+  updateOrderDetails: vi.fn(),
 }));
 
 vi.mock("./storage", () => ({ storage }));
@@ -102,6 +103,70 @@ describe("PATCH /api/orders/:id", () => {
     expect((await send("PATCH", "/api/orders/nope", { status: "served" })).status).toBe(404);
     expect((await send("PATCH", "/api/orders/o1", { status: "done" })).status).toBe(400);
     expect(storage.updateOrderStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("two tabs change the same order", () => {
+  // The route reads the order, checks the workflow, then writes. Storage's
+  // write is guarded by status, so when another tab got in between, it
+  // changes nothing and returns undefined.
+  it("answers 409 with the order's real status when it was served in between", async () => {
+    storage.getOrderById
+      .mockResolvedValueOnce({ id: "o1", status: "in_progress" }) // this tab's read
+      .mockResolvedValueOnce({ id: "o1", status: "served" }); // re-read after the write changed nothing
+    storage.updateOrderStatus.mockResolvedValue(undefined);
+
+    const res = await send("PATCH", "/api/orders/o1", { status: "cancelled" });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "This order was just served somewhere else, so it was not changed. Refresh the queue.",
+      status: "served",
+    });
+  });
+
+  it("answers 404, not an empty 200, when the order was cleared in between", async () => {
+    storage.getOrderById.mockResolvedValueOnce({ id: "o1", status: "in_progress" }).mockResolvedValueOnce(undefined);
+    storage.updateOrderStatus.mockResolvedValue(undefined);
+
+    const res = await send("PATCH", "/api/orders/o1", { status: "served" });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Order not found" });
+  });
+});
+
+describe("PATCH /api/orders/:id/details", () => {
+  it("saves details on an open order", async () => {
+    storage.getOrderById.mockResolvedValue({ id: "o1", status: "requested" });
+    storage.updateOrderDetails.mockResolvedValue({ id: "o1", status: "requested", guestName: "Sam" });
+    const res = await send("PATCH", "/api/orders/o1/details", { guestName: "Sam" });
+    expect(res.status).toBe(200);
+    expect(storage.updateOrderDetails).toHaveBeenCalledWith("o1", { guestName: "Sam" });
+  });
+
+  it("refuses a served or cancelled order", async () => {
+    for (const status of ["served", "cancelled"]) {
+      storage.getOrderById.mockResolvedValue({ id: "o1", status });
+      expect((await send("PATCH", "/api/orders/o1/details", { comments: "x" })).status).toBe(400);
+    }
+    expect(storage.updateOrderDetails).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when the order was served between the read and the write", async () => {
+    storage.getOrderById
+      .mockResolvedValueOnce({ id: "o1", status: "in_progress" })
+      .mockResolvedValueOnce({ id: "o1", status: "served" });
+    storage.updateOrderDetails.mockResolvedValue(undefined);
+
+    const res = await send("PATCH", "/api/orders/o1/details", { comments: "no ice" });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ status: "served", error: expect.stringMatching(/was not edited/) });
+  });
+
+  it("needs a signed-in bartender", async () => {
+    expect((await send("PATCH", "/api/orders/o1/details", { comments: "x" }, {})).status).toBe(401);
   });
 });
 

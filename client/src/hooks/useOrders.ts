@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { apiErrorMessage } from "@/lib/apiError";
 import type { OrderWithDrink } from "@shared/validation";
 
 export function useOrders(enabled = true) {
@@ -11,6 +12,19 @@ export function useOrders(enabled = true) {
     refetchInterval: 5000,
     enabled,
   });
+
+  // A status change can be refused: another tab or device got there first
+  // (409), or the order is gone (404). Show the server's sentence and refresh
+  // the queue so this screen catches up. These mutations had no error
+  // handling, so a refused change used to fail silently.
+  const onOrderChangeError = (error: unknown) => {
+    queryClient.invalidateQueries({ queryKey: ["/api/orders/queue"] });
+    toast({
+      title: "Order not changed",
+      description: apiErrorMessage(error, "Couldn't update the order. Refresh and try again."),
+      variant: "destructive",
+    });
+  };
 
   const inProgressMutation = useMutation({
     mutationFn: async (orderId: string) => {
@@ -23,6 +37,7 @@ export function useOrders(enabled = true) {
         description: "Drink is now being prepared",
       });
     },
+    onError: onOrderChangeError,
   });
 
   const serveMutation = useMutation({
@@ -37,6 +52,7 @@ export function useOrders(enabled = true) {
         description: "Drink marked as served",
       });
     },
+    onError: onOrderChangeError,
   });
 
   const batchUpdateMutation = useMutation({
@@ -82,13 +98,7 @@ export function useOrders(enabled = true) {
         description: "Guest details saved",
       });
     },
-    onError: (error: any) => {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to update order",
-        variant: "destructive",
-      });
-    },
+    onError: onOrderChangeError,
   });
 
   const clearServedMutation = useMutation({
