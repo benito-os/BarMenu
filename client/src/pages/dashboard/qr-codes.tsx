@@ -19,6 +19,7 @@ import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { apiErrorMessage } from "@/lib/apiError";
 import type { DrinkAvailability } from "@shared/validation";
+import { menuAbsoluteUrl } from "@/lib/menuUrl";
 
 export default function QRCodesPage() {
   const { menus, menusLoading, defaultMenu } = useMenus();
@@ -104,7 +105,7 @@ export default function QRCodesPage() {
     }
   }, [selectedMenu, useMenuColors]);
 
-  const qrCodeUrl = selectedMenu ? `${baseUrl}/menu/${selectedMenu.slug}` : baseUrl;
+  const qrCodeUrl = selectedMenu ? menuAbsoluteUrl(baseUrl, selectedMenu.slug) : baseUrl;
 
   const copyUrl = async () => {
     try {

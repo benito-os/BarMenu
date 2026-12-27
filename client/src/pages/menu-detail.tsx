@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
+import { orderedSections } from "@/lib/guestMenu";
+import { slugFromPathname } from "@/lib/menuUrl";
 import { useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -67,7 +69,8 @@ export default function MenuDetail() {
     error: menuErrorObj,
     refetch: refetchMenu,
   } = useQuery<{ menu: Menu; drinks: DrinkAvailability[] }>({
-    ...guestMenuQueryOptions(slug),
+    // Decoded from the address bar, not the route param: see slugFromPathname.
+    ...guestMenuQueryOptions(slug && slugFromPathname(window.location.pathname)),
   });
   const menu = menuData?.menu;
   const drinks = menuData?.drinks;
@@ -177,15 +180,7 @@ export default function MenuDetail() {
     return acc;
   }, {} as Record<string, DrinkAvailability[]>) || {};
 
-  // Use menu.sections order if available, then append any additional sections from drinks
-  // This preserves admin-defined order while still showing any new sections that have drinks
-  const allDrinkSections = Object.keys(drinksBySection);
-  const sections = menu?.sections && menu.sections.length > 0
-    ? [
-        ...menu.sections.filter(section => drinksBySection[section]), // Admin-ordered sections with drinks
-        ...allDrinkSections.filter(section => !menu.sections.includes(section)).sort() // Additional sections not in menu.sections
-      ]
-    : allDrinkSections.sort();
+  const sections = orderedSections(menu?.sections, Object.keys(drinksBySection));
 
 
   if (!slug) {
