@@ -8,6 +8,7 @@ import { Loader2, Camera, X, AlertCircle, Package, VideoOff, Focus } from "lucid
 import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { createCameraSession } from "@/lib/cameraSession";
 
 interface ProductInfo {
   name: string;
@@ -47,7 +48,12 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [camera] = useState(() =>
+    createCameraSession({
+      getUserMedia: (constraints: MediaStreamConstraints) =>
+        navigator.mediaDevices.getUserMedia(constraints),
+    }),
+  );
   const readerRef = useRef<BrowserMultiFormatReader | null>(null);
 
   const lookupMutation = useMutation({
@@ -79,18 +85,16 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
   });
 
   const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
+    camera.stop();
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-  }, []);
+  }, [camera]);
 
   const startCamera = useCallback(async () => {
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await camera.start({
         video: {
           facingMode: { ideal: "environment" },
           width: { ideal: 1280 },
@@ -99,9 +103,12 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
         audio: false,
       });
 
-      streamRef.current = stream;
+      // Closed or restarted while the permission prompt was up.
+      if (!stream) return;
 
-      if (videoRef.current) {
+      if (!videoRef.current) {
+        camera.stop();
+      } else {
         videoRef.current.srcObject = stream;
         
         await new Promise<void>((resolve, reject) => {
@@ -122,6 +129,8 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
         }
       }
     } catch (error) {
+      // Stopping the camera mid-start makes play() reject; that is not a failure.
+      if (stream && !camera.holds(stream)) return;
       console.error("Camera error:", error);
       let errorMessage = "Could not access camera.";
       
@@ -142,7 +151,7 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
       setCameraError(errorMessage);
       setScanState("error");
     }
-  }, []);
+  }, [camera]);
 
   const handleCapture = useCallback(async () => {
     if (!videoRef.current || !canvasRef.current || !readerRef.current) {
@@ -191,14 +200,17 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
     }
   }, [open, scanState, startCamera]);
 
+  // The camera runs only while the video is on screen.
+  const videoShown =
+    open && (scanState === "scanning" || scanState === "capturing" || scanState === "no_barcode");
+
   useEffect(() => {
-    if (!open) {
+    if (!videoShown) {
       stopCamera();
     }
-    return () => {
-      stopCamera();
-    };
-  }, [open, stopCamera]);
+  }, [videoShown, stopCamera]);
+
+  useEffect(() => stopCamera, [stopCamera]);
 
   useEffect(() => {
     if (open) {
@@ -229,10 +241,6 @@ export function BarcodeScanner({ open, onClose, onAddIngredient }: BarcodeScanne
       onHand: 1,
       parLevel: 2,
     });
-  };
-
-  const handleTryAgain = () => {
-    setScanState("scanning");
   };
 
   const handleAdd = () => {
