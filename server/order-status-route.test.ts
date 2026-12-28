@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
+import { mocktailRefusal } from "./order-rules";
 
 const storage = vi.hoisted(() => ({
   getOrderById: vi.fn(),
@@ -70,14 +71,12 @@ describe("PATCH /api/orders/:id", () => {
     expect(storage.updateOrderStatus.mock.calls[0].slice(0, 2)).toEqual(["o1", to]);
   });
 
-  it("stamps a completion time only when serving", async () => {
+  // completedAt comes from the database clock (order-rules.ts), so the route
+  // must not hand storage a time from the app server's clock.
+  it("passes no time of its own to storage", async () => {
     storage.getOrderById.mockResolvedValue({ id: "o1", status: "in_progress" });
     await send("PATCH", "/api/orders/o1", { status: "served" });
-    expect(storage.updateOrderStatus.mock.calls[0][2]).toBeInstanceOf(Date);
-
-    storage.getOrderById.mockResolvedValue({ id: "o2", status: "requested" });
-    await send("PATCH", "/api/orders/o2", { status: "in_progress" });
-    expect(storage.updateOrderStatus.mock.calls[1][2]).toBeUndefined();
+    expect(storage.updateOrderStatus).toHaveBeenCalledWith("o1", "served");
   });
 
   it.each([
@@ -163,6 +162,19 @@ describe("PATCH /api/orders/:id/details", () => {
 
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ status: "served", error: expect.stringMatching(/was not edited/) });
+  });
+
+  it("answers 400 with the sentence when the drink has no mocktail version", async () => {
+    storage.getOrderById.mockResolvedValue({ id: "o1", status: "requested" });
+    storage.updateOrderDetails.mockRejectedValue(
+      mocktailRefusal("This drink has no mocktail version. Untick the mocktail option and try again."),
+    );
+    const res = await send("PATCH", "/api/orders/o1/details", { asMocktail: true });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: "This drink has no mocktail version. Untick the mocktail option and try again.",
+      code: "MOCKTAIL_NOT_OFFERED",
+    });
   });
 
   it("needs a signed-in bartender", async () => {

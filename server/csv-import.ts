@@ -178,6 +178,7 @@ export function rowSaveError(error: unknown): string {
   // file: for a missing menu or ingredient, say which file to import first.
   if (isStorageError(error)) {
     const code = error.options.code;
+    if (code === "MOCKTAIL_NOT_OFFERED") return "this drink has no mocktail version. Set asMocktail to false";
     return code === "MENU_NOT_FOUND" || code === "INGREDIENT_NOT_FOUND" ? MISSING_REFERENCE : error.message;
   }
   let current: unknown = error;

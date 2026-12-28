@@ -25,6 +25,8 @@ import { eq, and, sql, inArray } from "drizzle-orm";
 import { withTransaction } from "./transactions";
 import { OPEN_ORDER_STATUSES, statusesThatCanBecome } from "@shared/orderStatus";
 import { StorageError } from "./errors";
+import { copySlugCandidate, retryOnSlugClash } from "./menu-copy";
+import { completionFields, mocktailProblem, mocktailRefusal } from "./order-rules";
 import type { RestoredOrder } from "./csv-restore";
 
 export interface IStorage {
@@ -63,7 +65,7 @@ export interface IStorage {
   getOrderById(id: string): Promise<Order | undefined>;
   getOrdersByIds(ids: string[]): Promise<Order[]>;
   getOrderQueue(): Promise<OrderWithDrink[]>;
-  updateOrderStatus(id: string, status: string, completedAt?: Date): Promise<Order | undefined>;
+  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
   updateOrderDetails(id: string, data: { guestName?: string | null; comments?: string | null; asMocktail?: boolean }): Promise<Order | undefined>;
   batchUpdateOrderStatus(orderIds: string[], status: string): Promise<number>;
   deleteServedOrders(): Promise<number>;
@@ -249,6 +251,10 @@ export class DatabaseStorage implements IStorage {
   // into a new, inactive menu with a unique slug. Used by seasonal rotation
   // workflows where most fields carry over and only a few need editing.
   async duplicateMenu(id: string): Promise<Menu> {
+    return await retryOnSlugClash(() => this.duplicateMenuOnce(id));
+  }
+
+  private async duplicateMenuOnce(id: string): Promise<Menu> {
     return await withTransaction("duplicateMenu", async (tx) => {
       const [source] = await tx.select().from(menus).where(eq(menus.id, id));
       if (!source) {
@@ -259,9 +265,10 @@ export class DatabaseStorage implements IStorage {
         });
       }
 
-      // Find a free slug. Try `${slug}-copy`, then `-copy-2`, `-copy-3`, etc.
-      let candidate = `${source.slug}-copy`;
+      // Find a free slug. A duplicate running at the same time can still take
+      // it first; retryOnSlugClash then runs this transaction again.
       let suffix = 1;
+      let candidate = copySlugCandidate(source.slug, suffix);
       while (true) {
         const [taken] = await tx
           .select({ id: menus.id })
@@ -269,7 +276,7 @@ export class DatabaseStorage implements IStorage {
           .where(eq(menus.slug, candidate));
         if (!taken) break;
         suffix += 1;
-        candidate = `${source.slug}-copy-${suffix}`;
+        candidate = copySlugCandidate(source.slug, suffix);
       }
 
       const [copy] = await tx
@@ -556,7 +563,14 @@ export class DatabaseStorage implements IStorage {
   async createOrder(insertOrder: InsertOrder): Promise<Order> {
     return await withTransaction("createOrder", async (tx) => {
       const [targetDrink] = await tx
-        .select({ id: drinks.id, menuId: drinks.menuId, isActive: drinks.isActive, isOutOfStock: drinks.isOutOfStock })
+        .select({
+          id: drinks.id,
+          menuId: drinks.menuId,
+          isActive: drinks.isActive,
+          isOutOfStock: drinks.isOutOfStock,
+          isMocktail: drinks.isMocktail,
+          canBeMocktail: drinks.canBeMocktail,
+        })
         .from(drinks)
         .where(eq(drinks.id, insertOrder.drinkId));
 
@@ -591,6 +605,9 @@ export class DatabaseStorage implements IStorage {
           context: { drinkId: insertOrder.drinkId },
         });
       }
+
+      const problem = mocktailProblem(targetDrink, insertOrder.asMocktail);
+      if (problem) throw mocktailRefusal(problem, { drinkId: insertOrder.drinkId });
 
       const [availability] = await tx
         .select({
@@ -701,19 +718,39 @@ export class DatabaseStorage implements IStorage {
     // Only an open order can be edited, and that check is part of the UPDATE:
     // an order served or cancelled a moment earlier is left as it is and
     // undefined comes back (the route turns that into a 409).
-    const [order] = await db
-      .update(orders)
-      .set(updates)
-      .where(and(eq(orders.id, id), inArray(orders.status, [...OPEN_ORDER_STATUSES])))
-      .returning();
-    return order || undefined;
+    const open = and(eq(orders.id, id), inArray(orders.status, [...OPEN_ORDER_STATUSES]));
+
+    if (data.asMocktail !== true) {
+      const [order] = await db.update(orders).set(updates).where(open).returning();
+      return order || undefined;
+    }
+
+    // Asking for a mocktail depends on the drink. The order and drink rows
+    // stay locked until the write, so neither can change in between.
+    return await withTransaction("updateOrderDetails", async (tx) => {
+      const [current] = await tx
+        .select({
+          asMocktail: orders.asMocktail,
+          isMocktail: drinks.isMocktail,
+          canBeMocktail: drinks.canBeMocktail,
+        })
+        .from(orders)
+        .innerJoin(drinks, eq(orders.drinkId, drinks.id))
+        .where(open)
+        .for("update");
+      if (!current) return undefined;
+
+      const problem = mocktailProblem(current, data.asMocktail, current.asMocktail);
+      if (problem) throw mocktailRefusal(problem, { orderId: id });
+
+      const [order] = await tx.update(orders).set(updates).where(open).returning();
+      return order || undefined;
+    });
   }
 
-  async updateOrderStatus(id: string, status: string, completedAt?: Date): Promise<Order | undefined> {
-    const updateData: any = { status };
-    if (completedAt || status === "served" || status === "cancelled") {
-      updateData.completedAt = completedAt || new Date();
-    }
+  async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+    // completedAt and requestedAt (column default) both come from the database clock.
+    const updateData: any = { status, ...completionFields(status) };
 
     // The workflow check is part of the UPDATE, as in batchUpdateOrderStatus.
     // The route also checks before calling, but between its read and this
@@ -741,10 +778,7 @@ export class DatabaseStorage implements IStorage {
     const from = statusesThatCanBecome(status);
     if (orderIds.length === 0 || from.length === 0) return 0;
 
-    const updateData: any = { status };
-    if (status === "served" || status === "cancelled") {
-      updateData.completedAt = new Date();
-    }
+    const updateData: any = { status, ...completionFields(status) };
 
     const updated = await db
       .update(orders)
@@ -918,7 +952,9 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(drinkIngredients, eq(drinks.id, drinkIngredients.drinkId))
       .leftJoin(ingredients, eq(drinkIngredients.ingredientId, ingredients.id))
       .where(and(inArray(drinks.menuId, menuIds), eq(drinks.isActive, true)))
-      .groupBy(drinks.id);
+      .groupBy(drinks.id)
+      // A fixed order, so the dashboard's list does not reshuffle between polls.
+      .orderBy(drinks.name, drinks.id);
 
     return results
       .filter((drink) => drink.isOutOfStock || (drink.missingIngredients ?? []).length > 0)

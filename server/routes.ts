@@ -736,6 +736,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) return respondOrderMoved(res, params.id, "edit");
       res.json(updated);
     } catch (error) {
+      const mapped = mapStorageError(error, res);
+      if (mapped) return res.status(mapped.status).json(mapped.body);
       console.error("Error updating order details:", error);
       res.status(500).json({ error: "Failed to update order details" });
     }
@@ -763,11 +765,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const order = await storage.updateOrderStatus(
-        params.id,
-        body.status,
-        body.status === "served" ? new Date() : undefined
-      );
+      const order = await storage.updateOrderStatus(params.id, body.status);
       if (!order) return respondOrderMoved(res, params.id, "update");
 
       res.json(order);

@@ -5,6 +5,7 @@ import express from "express";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { StorageError } from "./errors";
+import { mocktailProblem, mocktailRefusal } from "./order-rules";
 
 const storage = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -80,6 +81,17 @@ describe("details in a refused request", () => {
     storage.createOrder.mockRejectedValue(outOfStock());
     const res = await send("POST", "/api/orders", { drinkId: "d1", menuId: "m1" });
     expect(await res.json()).toStrictEqual({ error: "Drink is out of stock", code: "DRINK_OUT_OF_STOCK" });
+  });
+
+  it("tells a guest why a mocktail order was refused, without ids", async () => {
+    const problem = mocktailProblem({ isMocktail: false, canBeMocktail: false }, true)!;
+    storage.createOrder.mockRejectedValue(mocktailRefusal(problem, { drinkId: "d1" }));
+    const res = await send("POST", "/api/orders", { drinkId: "d1", menuId: "m1", asMocktail: true });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toStrictEqual({
+      error: "This drink has no mocktail version. Untick the mocktail option and try again.",
+      code: "MOCKTAIL_NOT_OFFERED",
+    });
   });
 
   it("gives the owner a storage refusal's ids", async () => {

@@ -170,6 +170,11 @@ describe("rowSaveError", () => {
     }
   });
 
+  it("names the column when a row asks for a mocktail the drink does not offer", () => {
+    const refusal = new StorageError("form wording", { status: 400, code: "MOCKTAIL_NOT_OFFERED" });
+    expect(rowSaveError(refusal)).toBe("this drink has no mocktail version. Set asMocktail to false");
+  });
+
   it("passes through a storage refusal, which is already a sentence", () => {
     const refusal = new StorageError("Drink is out of stock", { status: 400, code: "DRINK_OUT_OF_STOCK" });
     expect(rowSaveError(refusal)).toBe("Drink is out of stock");
