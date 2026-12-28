@@ -14,6 +14,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Boxes, ChevronDown, ClipboardList, Minus, Pencil, Plus, ScanBarcode, Sparkles, Trash2 } from "lucide-react";
 import { useIngredients } from "@/hooks/useIngredients";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
+import { ingredientUpdatePayload, type IngredientFormValues } from "@/lib/ingredientForm";
 
 export function InventorySection() {
   const { 
@@ -32,13 +33,15 @@ export function InventorySection() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [editingIngredientId, setEditingIngredientId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({
+  const [editForm, setEditForm] = useState<IngredientFormValues>({
     name: "",
     category: "",
     unit: "",
     onHand: 0,
     parLevel: 0,
   });
+  // The form as the edit dialog opened it, to tell which counts the owner changed.
+  const [openedForm, setOpenedForm] = useState(editForm);
   const [newIngredient, setNewIngredient] = useState({
     name: "",
     category: "",
@@ -94,13 +97,15 @@ export function InventorySection() {
   const handleEditOpen = (ingredientId: string) => {
     const target = ingredients.find((ingredient) => ingredient.id === ingredientId);
     if (!target) return;
-    setEditForm({
+    const values = {
       name: target.name,
       category: target.category || "",
       unit: target.unit,
       onHand: target.onHand,
       parLevel: target.parLevel,
-    });
+    };
+    setEditForm(values);
+    setOpenedForm(values);
     setEditingIngredientId(ingredientId);
   };
 
@@ -110,11 +115,7 @@ export function InventorySection() {
     updateIngredient(
       {
         id: savedId,
-        name: editForm.name,
-        category: editForm.category || null,
-        unit: editForm.unit,
-        onHand: editForm.onHand,
-        parLevel: editForm.parLevel,
+        ...ingredientUpdatePayload(editForm, openedForm),
       },
       {
         onSuccess: () =>
@@ -742,12 +743,16 @@ export function InventorySection() {
       <BarcodeScanner
         open={scannerOpen}
         onClose={() => setScannerOpen(false)}
-        onAddIngredient={(ingredient) => {
-          createIngredient({
-            ...ingredient,
-            isActive: true,
-          });
+        onAddIngredient={(ingredient, options) => {
+          createIngredient(
+            {
+              ...ingredient,
+              isActive: true,
+            },
+            options,
+          );
         }}
+        adding={createIngredientPending}
       />
     </>
   );
