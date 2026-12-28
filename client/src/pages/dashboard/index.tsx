@@ -21,9 +21,13 @@ import { Clock, CheckCircle2, AlertCircle, ChevronDown, ChevronUp, MessageSquare
 import type { OrderWithDrink } from "@shared/validation";
 import { splitRecipe } from "@/lib/recipe";
 import { newOrderIds, pendingOrderIds, queueTabTitle } from "@/lib/queueAlerts";
+import { waitLabel, waitLevel, waitMinutes } from "@/lib/waitTime";
+import { allSelected, liveSelection } from "@/lib/queueSelection";
+import { useNow } from "@/hooks/useNow";
 
 const ALERT_PREF_KEY = "barflores_queue_alerts";
 const ORIGINAL_TITLE = "Bar Flores";
+const WAIT_TICK_MS = 30_000;
 
 export default function QueuePage() {
   const { toast } = useToast();
@@ -59,6 +63,10 @@ export default function QueuePage() {
   const selectedOrder = queue.find((o) => o.id === selectedOrderId) ?? null;
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Read the selection from here: it leaves out orders that have left the queue.
+  const selection = liveSelection(selectedIds, queue);
+  // Re-render on a timer so wait badges advance when the queue data does not.
+  const now = useNow(WAIT_TICK_MS, queue.some((o) => o.status !== "served"));
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const editingDetails = selectedOrder !== null && editingOrderId === selectedOrder.id;
   const [detailsDraft, setDetailsDraft] = useState<{
@@ -195,6 +203,15 @@ export default function QueuePage() {
     );
   };
 
+  // Forget departed orders, so one that comes back is not still selected.
+  useEffect(() => {
+    if (!queueFetched) return;
+    setSelectedIds((prev) => {
+      const live = liveSelection(prev, queue);
+      return live.size === prev.size ? prev : live;
+    });
+  }, [queue, queueFetched]);
+
   // Close the drawer for good once its order leaves the queue.
   useEffect(() => {
     if (selectedOrderId && !selectedOrder) setSelectedOrderId(null);
@@ -282,29 +299,17 @@ export default function QueuePage() {
     });
   };
 
-  const getWaitingTime = (dateString: string): { minutes: number; display: string } => {
-    const orderTime = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - orderTime.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    
-    if (diffMins < 1) return { minutes: 0, display: "<1m" };
-    if (diffMins >= 60) {
-      const hours = Math.floor(diffMins / 60);
-      const mins = diffMins % 60;
-      return { minutes: diffMins, display: `${hours}h ${mins}m` };
-    }
-    return { minutes: diffMins, display: `${diffMins}m` };
-  };
-
   const getWaitingBadge = (dateString: string, status: string) => {
     if (status === "served") return null;
     
-    const { minutes, display } = getWaitingTime(dateString);
-    const urgentThreshold = settings.waitingUrgentMinutes;
-    const warningThreshold = settings.waitingWarningMinutes;
+    const minutes = waitMinutes(dateString, now);
+    const display = waitLabel(minutes);
+    const level = waitLevel(minutes, {
+      warning: settings.waitingWarningMinutes,
+      urgent: settings.waitingUrgentMinutes,
+    });
     
-    if (minutes >= urgentThreshold) {
+    if (level === "urgent") {
       return (
         <Badge variant="destructive" className="text-xs font-mono" data-testid="badge-wait-urgent">
           <Clock className="w-3 h-3 mr-1" />
@@ -312,7 +317,7 @@ export default function QueuePage() {
         </Badge>
       );
     }
-    if (minutes >= warningThreshold) {
+    if (level === "warning") {
       return (
         <Badge className="bg-warning text-warning-foreground hover:bg-warning/90 text-xs font-mono" data-testid="badge-wait-warning">
           <Clock className="w-3 h-3 mr-1" />
@@ -358,7 +363,7 @@ export default function QueuePage() {
   };
 
   const selectAll = () => {
-    if (selectedIds.size === queue.length) {
+    if (allSelected(selection, queue)) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(queue.map(o => o.id)));
@@ -366,7 +371,7 @@ export default function QueuePage() {
   };
 
   const handleBatchStart = () => {
-    const requestedIds = Array.from(selectedIds).filter(id => 
+    const requestedIds = Array.from(selection).filter(id => 
       queue.find(o => o.id === id)?.status === "requested"
     );
     if (requestedIds.length > 0) {
@@ -376,7 +381,7 @@ export default function QueuePage() {
   };
 
   const handleBatchServe = () => {
-    const inProgressIds = Array.from(selectedIds).filter(id => 
+    const inProgressIds = Array.from(selection).filter(id => 
       queue.find(o => o.id === id)?.status === "in_progress"
     );
     if (inProgressIds.length > 0) {
@@ -391,23 +396,27 @@ export default function QueuePage() {
   };
 
   const servedCount = queue.filter(o => o.status === "served").length;
-  const requestedSelected = Array.from(selectedIds).filter(id => 
+  const requestedSelected = Array.from(selection).filter(id => 
     queue.find(o => o.id === id)?.status === "requested"
   ).length;
-  const inProgressSelected = Array.from(selectedIds).filter(id => 
+  const inProgressSelected = Array.from(selection).filter(id => 
     queue.find(o => o.id === id)?.status === "in_progress"
   ).length;
 
-  // Mobile card component for each order - optimized for small screens (375px+)
-  const MobileOrderCard = ({ order }: { order: OrderWithDrink }) => {
+  // Mobile card for each order - optimized for small screens (375px+).
+  // A render function, not a component: a component declared in here would be
+  // a new type on every render, so each timer tick would remount every card
+  // and drop focus.
+  const renderMobileOrderCard = (order: OrderWithDrink) => {
     const isExpanded = expandedOrderId === order.id;
-    const isSelected = selectedIds.has(order.id);
+    const isSelected = selection.has(order.id);
     const waitingBadge = getWaitingBadge(order.requestedAt.toString(), order.status);
     const isOutOfStock = order.drinkIsOutOfStock;
     const menuAccent = accentFor(order.menuId);
 
     return (
       <div
+        key={order.id}
         className={`border rounded-lg mb-2 overflow-hidden border-l-4 ${isSelected ? "ring-2 ring-primary" : ""} ${isOutOfStock ? "border-destructive/50 bg-destructive/5" : ""}`}
         style={
           !isOutOfStock && menuAccent
@@ -644,7 +653,7 @@ export default function QueuePage() {
               {/* Bulk Actions */}
               {queue.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {selectedIds.size > 0 && requestedSelected > 0 && (
+                  {selection.size > 0 && requestedSelected > 0 && (
                     <Button
                       size="sm"
                       onClick={handleBatchStart}
@@ -655,7 +664,7 @@ export default function QueuePage() {
                       Start {requestedSelected}
                     </Button>
                   )}
-                  {selectedIds.size > 0 && inProgressSelected > 0 && (
+                  {selection.size > 0 && inProgressSelected > 0 && (
                     <Button
                       size="sm"
                       onClick={handleBatchServe}
@@ -695,18 +704,16 @@ export default function QueuePage() {
                 <div className="md:hidden" data-testid="queue-mobile-view">
                   <div className="flex items-center gap-2 mb-3 pb-2 border-b">
                     <Checkbox
-                      checked={selectedIds.size === queue.length && queue.length > 0}
+                      checked={allSelected(selection, queue)}
                       onCheckedChange={selectAll}
                       aria-label="Select all orders"
                       data-testid="mobile-checkbox-all"
                     />
                     <span className="text-sm text-muted-foreground">
-                      {selectedIds.size > 0 ? `${selectedIds.size} selected` : "Select all"}
+                      {selection.size > 0 ? `${selection.size} selected` : "Select all"}
                     </span>
                   </div>
-                  {queue.map((order) => (
-                    <MobileOrderCard key={order.id} order={order} />
-                  ))}
+                  {queue.map(renderMobileOrderCard)}
                 </div>
 
                 {/* Desktop view - full table */}
@@ -716,7 +723,7 @@ export default function QueuePage() {
                       <TableRow>
                         <TableHead className="w-10">
                           <Checkbox
-                            checked={selectedIds.size === queue.length && queue.length > 0}
+                            checked={allSelected(selection, queue)}
                             onCheckedChange={selectAll}
                             aria-label="Select all orders"
                             data-testid="checkbox-all"
@@ -741,7 +748,7 @@ export default function QueuePage() {
                         <TableRow
                           key={order.id}
                           data-testid={`row-order-${order.id}`}
-                          className={`cursor-pointer hover-elevate border-l-4 ${selectedIds.has(order.id) ? "bg-muted/50" : ""} ${order.drinkIsOutOfStock ? "bg-destructive/5 border-l-destructive" : ""}`}
+                          className={`cursor-pointer hover-elevate border-l-4 ${selection.has(order.id) ? "bg-muted/50" : ""} ${order.drinkIsOutOfStock ? "bg-destructive/5 border-l-destructive" : ""}`}
                           style={
                             !order.drinkIsOutOfStock && menuAccent
                               ? { borderLeftColor: menuAccent }
@@ -753,7 +760,7 @@ export default function QueuePage() {
                         >
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <Checkbox
-                              checked={selectedIds.has(order.id)}
+                              checked={selection.has(order.id)}
                               onCheckedChange={() => toggleSelect(order.id)}
                               aria-label={`Select ${order.drinkName}${order.guestName ? ` for ${order.guestName}` : ""}`}
                               data-testid={`checkbox-${order.id}`}
