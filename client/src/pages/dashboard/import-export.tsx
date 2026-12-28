@@ -25,7 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { apiErrorMessage } from "@/lib/apiError";
-import { queryKeyPrefixesForImport } from "@/lib/importInvalidation";
+import { isStaleAfterImport } from "@/lib/importInvalidation";
 
 type DataType = "menus" | "drinks" | "ingredients" | "orders";
 
@@ -94,9 +94,8 @@ export default function ImportExportPage() {
           title: "Import successful",
           description: `Imported ${data.imported} ${selectedType}${data.errors.length > 0 ? ` with ${data.errors.length} errors` : ""}`,
         });
-        const prefixes = queryKeyPrefixesForImport(selectedType);
         queryClient.invalidateQueries({
-          predicate: (query) => prefixes.includes(String(query.queryKey[0])),
+          predicate: (query) => isStaleAfterImport(selectedType, query.queryKey),
         });
       } else if (data.errors.length > 0) {
         toast({

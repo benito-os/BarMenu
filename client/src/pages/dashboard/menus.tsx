@@ -17,6 +17,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { QRCodeSVG } from "qrcode.react";
+import { menuAbsoluteUrl } from "@/lib/menuUrl";
 import type { Menu, InsertMenu } from "@shared/validation";
 import { menuCreateSchema } from "@shared/validation";
 import {
@@ -574,14 +575,14 @@ export default function MenusPage() {
                           <div className="flex flex-col items-center gap-4 py-4">
                             <div className="bg-white p-4 rounded-lg">
                               <QRCodeSVG
-                                value={`${baseUrl}/menu/${menu.slug}`}
+                                value={menuAbsoluteUrl(baseUrl, menu.slug)}
                                 size={256}
                                 level="H"
                                 includeMargin={true}
                               />
                             </div>
                             <p className="text-sm text-muted-foreground text-center">
-                              {`${baseUrl}/menu/${menu.slug}`}
+                              {menuAbsoluteUrl(baseUrl, menu.slug)}
                             </p>
                           </div>
                         </DialogContent>

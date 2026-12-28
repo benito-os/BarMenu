@@ -4,6 +4,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { apiErrorMessage } from "@/lib/apiError";
 import { nextOnHand } from "@/lib/stock";
+import { isAvailabilityQuery } from "@/lib/availability";
 import type { Ingredient } from "@shared/validation";
 
 const INGREDIENTS_KEY = ["/api/ingredients"];
@@ -11,7 +12,7 @@ const INGREDIENTS_KEY = ["/api/ingredients"];
 // Drink availability (missingIngredients / makeable) depends on stock.
 const invalidateDrinkAvailability = () =>
   queryClient.invalidateQueries({
-    predicate: (query) => query.queryKey[0] === "/api/drinks/all",
+    predicate: (query) => isAvailabilityQuery(query.queryKey),
   });
 
 export function useIngredients() {
@@ -27,6 +28,7 @@ export function useIngredients() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ingredients"] });
+      invalidateDrinkAvailability();
       toast({
         title: "Ingredient Created",
         description: "Ingredient has been added to inventory",
@@ -138,6 +140,7 @@ export function useIngredients() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ingredients"] });
+      invalidateDrinkAvailability();
       toast({
         title: "Ingredient Deleted",
         description: "Ingredient has been removed from inventory",

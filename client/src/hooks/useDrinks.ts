@@ -2,6 +2,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { apiErrorMessage } from "@/lib/apiError";
+import { applyDrinkOrder } from "@/lib/drinkOrder";
 import type { DrinkAvailability, InsertDrink } from "@shared/validation";
 
 export function useDrinks(menuId?: string, enabled = true) {
@@ -74,23 +75,42 @@ export function useDrinks(menuId?: string, enabled = true) {
   });
 
   const reorderDrinksMutation = useMutation({
+    mutationKey: ["drinks", "reorder"],
+    // Saves go one at a time, in the order the drinks were dropped.
+    scope: { id: "drinks-reorder" },
     mutationFn: async (drinks: Array<{ id: string; sortOrder: number }>) => {
       return await apiRequest("PATCH", "/api/drinks/reorder", { drinks });
     },
+    onMutate: async (updates) => {
+      const filters = { queryKey: ["/api/drinks/all"] };
+      await queryClient.cancelQueries(filters);
+      const snapshot = queryClient.getQueriesData<DrinkAvailability[]>(filters);
+      queryClient.setQueriesData<DrinkAvailability[]>(filters, (old) =>
+        old ? applyDrinkOrder(old, updates) : old,
+      );
+      return { snapshot };
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/drinks/all", menuId] });
       toast({
         title: "Drinks reordered",
         description: "Drink order has been updated successfully",
       });
     },
-    onError: (error: any) => {
+    onError: (error: any, _updates, context) => {
+      context?.snapshot.forEach(([queryKey, data]) => {
+        queryClient.setQueryData(queryKey, data);
+      });
       toast({
         title: "Error",
         description: `Failed to reorder drinks: ${apiErrorMessage(error, "")}`,
         variant: "destructive",
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/drinks/all", menuId] });
+    },
+    onSettled: () => {
+      // A refetch while a later drop is still saving would undo it on screen.
+      if (queryClient.isMutating({ mutationKey: ["drinks", "reorder"] }) === 1) {
+        queryClient.invalidateQueries({ queryKey: ["/api/drinks/all"] });
+      }
     },
   });
 
