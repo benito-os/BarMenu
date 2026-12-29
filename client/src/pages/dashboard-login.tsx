@@ -37,6 +37,9 @@ export default function DashboardLogin() {
       // Drop them so the dashboard loads the full settings, not a cached
       // partial copy that lacks the queue thresholds and the rate limit.
       queryClient.resetQueries({ queryKey: ["/api/settings"] });
+      // The menu list fetched before login holds active menus only. Drop it
+      // (and nothing under it, such as a guest menu page) for the full list.
+      queryClient.resetQueries({ queryKey: ["/api/menus"], exact: true });
       setLocation("/dashboard");
     },
     onError: (error: any) => {

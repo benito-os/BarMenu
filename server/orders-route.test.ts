@@ -9,6 +9,7 @@ import { GUEST_NAME_MAX, ID_MAX, ORDER_COMMENTS_MAX } from "@shared/validation";
 const storage = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getDrinkById: vi.fn(),
+  getMenuById: vi.fn(),
   createOrder: vi.fn(),
 }));
 
@@ -45,6 +46,7 @@ beforeEach(() => {
   // 0 disables the per-IP rate limit so it cannot interfere with these cases.
   storage.getSettings.mockResolvedValue({ orderRateLimitPerHour: 0 });
   storage.getDrinkById.mockResolvedValue({ id: "drink-1", menuId: "menu-1" });
+  storage.getMenuById.mockResolvedValue({ id: "menu-1", isActive: true });
   storage.createOrder.mockImplementation(async (order) => ({ id: "order-1", status: "requested", ...order }));
 });
 

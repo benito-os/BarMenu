@@ -196,11 +196,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  // GET /api/menus - Get all menus
+  // A menu marked inactive is the owner's draft or archive. Guests get it as
+  // "not found" on every public route; the signed-in owner still sees it.
+  const hiddenFromGuest = (menu: { isActive: boolean } | undefined, req: import("express").Request) =>
+    !menu || (!menu.isActive && !isOwner(req));
+
+  // GET /api/menus - Every menu for the owner; active menus only for guests.
   app.get("/api/menus", async (req, res) => {
     try {
       const menus = await storage.getAllMenus();
-      res.json(menus);
+      res.json(isOwner(req) ? menus : menus.filter((menu) => menu.isActive));
     } catch (error) {
       console.error("Error fetching menus:", error);
       res.status(500).json({ error: "Failed to fetch menus" });
@@ -215,7 +220,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { slug } = params;
       const menu = await storage.getMenuBySlug(slug);
 
-      if (!menu) {
+      if (!menu || hiddenFromGuest(menu, req)) {
         return res.status(404).json({ error: "Menu not found" });
       }
       
@@ -235,7 +240,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!params) return;
       const menu = await storage.getMenuBySlug(params.slug);
 
-      if (!menu) {
+      if (!menu || hiddenFromGuest(menu, req)) {
         return res.status(404).json({ error: "Menu not found" });
       }
 
@@ -323,6 +328,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const query = validate(menuIdQuerySchema, req.query, res, "menuId query parameter is required");
       if (!query) return;
 
+      // An inactive menu answers a guest like a menu that does not exist: no drinks.
+      if (!isOwner(req) && hiddenFromGuest(await storage.getMenuById(query.menuId), req)) {
+        return res.json([]);
+      }
+
       const drinks = await storage.getDrinksWithAvailability(query.menuId, false);
       res.json(isOwner(req) ? drinks : drinks.map(publicDrink));
     } catch (error) {
@@ -353,8 +363,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const drink = await storage.getDrinkById(params.id);
 
       // A guest gets a hidden (inactive) drink as "not found", the same as
-      // the menu endpoints, which only list active drinks.
+      // the menu endpoints, which only list active drinks. So is any drink
+      // on an inactive menu.
       if (!drink || (!drink.isActive && !isOwner(req))) {
+        return res.status(404).json({ error: "Drink not found" });
+      }
+      if (!isOwner(req) && hiddenFromGuest(await storage.getMenuById(drink.menuId), req)) {
         return res.status(404).json({ error: "Drink not found" });
       }
 
@@ -617,6 +631,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (validatedData.menuId && validatedData.menuId !== drink.menuId) {
         refused();
         return res.status(400).json({ error: "Drink does not belong to the specified menu" });
+      }
+
+      // An old QR code or an open tab must not order from a menu the owner
+      // has since marked inactive. The owner can still order while previewing.
+      if (!isOwner(req) && hiddenFromGuest(await storage.getMenuById(drink.menuId), req)) {
+        refused();
+        return res.status(400).json({ error: "Drink not found" });
       }
 
       const order = await storage.createOrder({

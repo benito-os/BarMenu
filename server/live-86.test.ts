@@ -28,6 +28,8 @@ const storage = vi.hoisted(() => ({
     state.drinks
       .filter((d) => d.menuId === menuId && (includeInactive || d.isActive))
       .map((d) => ({ ...d, isMakeable: !d.isOutOfStock && d.missingIngredients.length === 0 })),
+  getMenuById: async (id: string) =>
+    id === "menu-1" ? { id, slug: "late-harvest", name: "Late Harvest", isActive: true } : undefined,
   getDrinkById: async (id: string) => state.drinks.find((d) => d.id === id),
   updateDrinkWithIngredients: async (id: string, data: Record<string, unknown>) => {
     const drink = state.drinks.find((d) => d.id === id);
