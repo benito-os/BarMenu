@@ -36,3 +36,11 @@ export function mocktailRefusal(problem: string, context?: Record<string, unknow
 export function completionFields(status: string): { completedAt?: SQL } {
   return status === "served" || status === "cancelled" ? { completedAt: sql`now()` } : {};
 }
+
+/**
+ * What clearing a served order writes: the time it was cleared, from the
+ * database clock, and nothing else. The order's status and times stay.
+ */
+export function clearedFields(): { clearedAt: SQL } {
+  return { clearedAt: sql`now()` };
+}

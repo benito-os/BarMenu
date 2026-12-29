@@ -78,9 +78,10 @@ describe("GET /api/export/orders", () => {
         guestName: "Sam",
         comments: null,
         asMocktail: true,
-        status: "in_progress",
+        status: "served",
         requestedAt: new Date("2026-12-23T20:16:30.000Z"),
-        completedAt: null,
+        completedAt: new Date("2026-12-23T20:20:00.000Z"),
+        clearedAt: new Date("2026-12-23T23:00:00.000Z"),
         drinkName: "Negroni",
       },
     ]);
@@ -100,6 +101,10 @@ describe("GET /api/export/orders", () => {
     expect(cell(rows[1], "guestName")).toBe("Sam");
     expect(cell(rows[0], "requestedAt")).toBe("2026-12-23T20:15:00.000Z");
     expect(cell(rows[0], "completedAt")).toBe("");
+    // A cleared order is still exported, with the time it was cleared.
+    expect(cell(rows[0], "clearedAt")).toBe("");
+    expect(cell(rows[1], "status")).toBe("served");
+    expect(cell(rows[1], "clearedAt")).toBe("2026-12-23T23:00:00.000Z");
     // Ids and other columns are untouched.
     expect(cell(rows[0], "id")).toBe("o1");
     expect(cell(rows[1], "asMocktail")).toBe("true");
