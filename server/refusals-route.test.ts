@@ -10,6 +10,7 @@ import { mocktailProblem, mocktailRefusal } from "./order-rules";
 const storage = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getDrinkById: vi.fn(),
+  getMenuById: vi.fn(),
   createOrder: vi.fn(),
   deleteMenu: vi.fn(),
   deleteIngredient: vi.fn(),
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   storage.getSettings.mockResolvedValue({ orderRateLimitPerHour: 0 });
   storage.getDrinkById.mockResolvedValue({ id: "d1", menuId: "m1" });
+  storage.getMenuById.mockResolvedValue({ id: "m1", isActive: true });
 });
 
 describe("details in a refused request", () => {

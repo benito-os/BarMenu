@@ -33,6 +33,7 @@ export interface IStorage {
   // Menu operations
   getAllMenus(): Promise<Menu[]>;
   getMenuBySlug(slug: string): Promise<Menu | undefined>;
+  getMenuById(id: string): Promise<Menu | undefined>;
   createMenu(menu: InsertMenu): Promise<Menu>;
   // Restore from an export: insert with the exported id. Each returns
   // false, and changes nothing, when a row with that id already exists.
@@ -146,6 +147,11 @@ export class DatabaseStorage implements IStorage {
 
   async getMenuBySlug(slug: string): Promise<Menu | undefined> {
     const [menu] = await db.select().from(menus).where(eq(menus.slug, slug));
+    return menu || undefined;
+  }
+
+  async getMenuById(id: string): Promise<Menu | undefined> {
+    const [menu] = await db.select().from(menus).where(eq(menus.id, id));
     return menu || undefined;
   }
 

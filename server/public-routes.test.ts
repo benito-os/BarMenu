@@ -34,6 +34,7 @@ const storage = vi.hoisted(() => ({
   getMenuBySlug: vi.fn(),
   getDrinksWithAvailability: vi.fn(),
   getDrinkById: vi.fn(),
+  getMenuById: vi.fn(),
   getSettings: vi.fn(),
 }));
 
@@ -50,9 +51,10 @@ const get = async (path: string, owner = false) => {
 };
 
 beforeAll(async () => {
-  storage.getMenuBySlug.mockResolvedValue({ id: "m1", slug: "house", name: "House" });
+  storage.getMenuBySlug.mockResolvedValue({ id: "m1", slug: "house", name: "House", isActive: true });
   storage.getDrinksWithAvailability.mockResolvedValue([martini]);
   storage.getDrinkById.mockImplementation(async (id: string) => [martini, draft].find((d) => d.id === id));
+  storage.getMenuById.mockResolvedValue({ id: "m1", isActive: true });
   storage.getSettings.mockResolvedValue(settings);
   const { registerRoutes } = await import("./routes");
   const app = express();

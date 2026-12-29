@@ -9,6 +9,7 @@ import { StorageError } from "./errors";
 const storage = vi.hoisted(() => ({
   getSettings: vi.fn(),
   getDrinkById: vi.fn(),
+  getMenuById: vi.fn(),
   createOrder: vi.fn(),
 }));
 
@@ -29,6 +30,7 @@ const post = (body: unknown) =>
 beforeAll(async () => {
   storage.getSettings.mockResolvedValue({ orderRateLimitPerHour: 2 });
   storage.getDrinkById.mockResolvedValue({ id: "drink-1", menuId: "menu-1" });
+  storage.getMenuById.mockResolvedValue({ id: "menu-1", isActive: true });
   const { registerRoutes } = await import("./routes");
   const app = express();
   app.use(express.json());
