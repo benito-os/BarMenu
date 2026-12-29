@@ -802,8 +802,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // DELETE /api/orders/served - Clear all served orders
   app.delete("/api/orders/served", requireAuth, async (req, res) => {
     try {
-      const count = await storage.deleteServedOrders();
-      res.json({ deleted: count });
+      // Hidden, not deleted: the rows stay for analytics and the export.
+      // "deleted" is the old name for the same number, kept for open tabs.
+      const count = await storage.clearServedOrders();
+      res.json({ cleared: count, deleted: count });
     } catch (error) {
       console.error("Error clearing served orders:", error);
       res.status(500).json({ error: "Failed to clear served orders" });
@@ -951,7 +953,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const orders = await storage.getAllOrdersForExport();
       const headers = [
         "id", "drinkId (REQUIRED)", "menuId (REQUIRED)", "guestName", "comments",
-        "asMocktail", "status", "requestedAt", "completedAt", "drinkName"
+        "asMocktail", "status", "requestedAt", "completedAt", "clearedAt", "drinkName"
       ];
       // guestName and comments are typed by guests, so they are made safe
       // for spreadsheets. Dates go out as ISO 8601, not JavaScript's long
@@ -959,7 +961,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const isoDate = exportDate;
       const rows = orders.map(o => [
         o.id, o.drinkId, o.menuId, neutraliseFormula(o.guestName), neutraliseFormula(o.comments),
-        o.asMocktail ? "true" : "false", o.status, isoDate(o.requestedAt), isoDate(o.completedAt), o.drinkName
+        o.asMocktail ? "true" : "false", o.status, isoDate(o.requestedAt), isoDate(o.completedAt), isoDate(o.clearedAt), o.drinkName
       ]);
       
       const csv = [toCSVRow(headers), ...rows.map(toCSVRow)].join("\n");

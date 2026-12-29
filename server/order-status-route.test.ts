@@ -12,6 +12,8 @@ const storage = vi.hoisted(() => ({
   updateOrderStatus: vi.fn(),
   batchUpdateOrderStatus: vi.fn(),
   updateOrderDetails: vi.fn(),
+  clearServedOrders: vi.fn(),
+  deleteServedOrders: vi.fn(),
 }));
 
 vi.mock("./storage", () => ({ storage }));
@@ -215,5 +217,23 @@ describe("POST /api/orders/batch", () => {
     const res = await send("POST", "/api/orders/batch", body);
     expect(res.status).toBe(400);
     expect(storage.batchUpdateOrderStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/orders/served", () => {
+  it("needs a signed-in bartender", async () => {
+    const res = await send("DELETE", "/api/orders/served", undefined, {});
+    expect(res.status).toBe(401);
+    expect(storage.clearServedOrders).not.toHaveBeenCalled();
+  });
+
+  it("hides served orders instead of deleting them, and says how many", async () => {
+    storage.clearServedOrders.mockResolvedValue(3);
+    const res = await send("DELETE", "/api/orders/served");
+    expect(res.status).toBe(200);
+    // "deleted" is the old name for the same number, kept for open tabs.
+    expect(await res.json()).toEqual({ cleared: 3, deleted: 3 });
+    expect(storage.clearServedOrders).toHaveBeenCalledTimes(1);
+    expect(storage.deleteServedOrders).not.toHaveBeenCalled();
   });
 });

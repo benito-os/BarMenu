@@ -155,7 +155,17 @@ describe("restoreOrderRow", () => {
       status: "served",
       requestedAt: new Date("2026-12-20T20:00:00.000Z"),
       completedAt: new Date("2026-12-20T20:05:00.000Z"),
+      clearedAt: null,
     });
+  });
+
+  it("keeps a cleared order cleared, and reads a file without the column as not cleared", () => {
+    expect(restoreOrderRow({ ...row, clearedAt: "2026-12-20T23:30:00.000Z" })).toMatchObject({
+      status: "served",
+      clearedAt: new Date("2026-12-20T23:30:00.000Z"),
+    });
+    expect(restoreOrderRow({ ...row, clearedAt: "" })).toMatchObject({ clearedAt: null });
+    expect(restoreOrderRow({ ...row, clearedAt: "later" })).toMatch(/clearedAt/);
   });
 
   it("a row without an id is a new order: status and times are ignored", () => {

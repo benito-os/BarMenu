@@ -104,6 +104,7 @@ export type RestoredOrder = {
   status: OrderStatus;
   requestedAt: Date;
   completedAt: Date | null;
+  clearedAt: Date | null;
 };
 
 /**
@@ -131,6 +132,9 @@ export function restoreOrderRow(obj: Row) {
   if (!requestedAt.value) return "requestedAt is required for a row with an id. Clear the id to place it as a new order";
   const completedAt = readDate(obj.completedAt, "completedAt");
   if (!completedAt.ok) return completedAt.error;
+  // Absent from exports made before the column existed: read as not cleared.
+  const clearedAt = readDate(obj.clearedAt, "clearedAt");
+  if (!clearedAt.ok) return clearedAt.error;
 
   const restored: RestoredOrder = {
     id: id.value,
@@ -142,6 +146,7 @@ export function restoreOrderRow(obj: Row) {
     status: status as OrderStatus,
     requestedAt: requestedAt.value,
     completedAt: completedAt.value ?? null,
+    clearedAt: clearedAt.value ?? null,
   };
   return restored;
 }

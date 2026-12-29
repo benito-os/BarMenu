@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { completionFields, mocktailProblem } from "./order-rules";
+import { clearedFields, completionFields, mocktailProblem } from "./order-rules";
 
 const SENTENCE = "This drink has no mocktail version. Untick the mocktail option and try again.";
 const spirit = { isMocktail: false, canBeMocktail: false };
@@ -40,5 +40,13 @@ describe("completionFields", () => {
   it("leaves completedAt alone for open statuses", () => {
     expect(completionFields("requested")).toEqual({});
     expect(completionFields("in_progress")).toEqual({});
+  });
+});
+
+describe("clearedFields", () => {
+  it("writes only the time cleared, from the database's clock", () => {
+    const fields = clearedFields();
+    expect(Object.keys(fields)).toEqual(["clearedAt"]);
+    expect(new PgDialect().sqlToQuery(fields.clearedAt).sql).toBe("now()");
   });
 });

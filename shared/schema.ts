@@ -93,6 +93,9 @@ export const orders = pgTable("orders", {
   status: text("status").notNull().default("requested"), // "requested" | "in_progress" | "served" | "cancelled"
   requestedAt: timestamp("requested_at").notNull().defaultNow(),
   completedAt: timestamp("completed_at"),
+  // Set when the owner clears a served order from the queue. The row stays,
+  // so analytics and the export keep it. Empty for every other order.
+  clearedAt: timestamp("cleared_at"),
 });
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
@@ -100,6 +103,7 @@ export const insertOrderSchema = createInsertSchema(orders).omit({
   status: true,
   requestedAt: true,
   completedAt: true,
+  clearedAt: true,
 });
 
 export type InsertOrder = z.infer<typeof insertOrderSchema>;

@@ -142,9 +142,9 @@ beforeEach(() => {
   );
   bar.links.push({ drinkId: "d-martini", ingredientId: "i-gin" }, { drinkId: "d-martini", ingredientId: "i-vermouth" });
   bar.orders.push(
-    { id: "o-1", drinkId: "d-martini", menuId: "m-house", guestName: "=Alex", comments: "no olive,\nplease", asMocktail: false, status: "served", requestedAt: new Date("2026-12-20T20:00:00.000Z"), completedAt: new Date("2026-12-20T20:05:00.000Z") },
-    { id: "o-2", drinkId: "d-martini", menuId: "m-house", guestName: null, comments: null, asMocktail: true, status: "cancelled", requestedAt: new Date("2026-12-20T21:00:00.000Z"), completedAt: new Date("2026-12-20T21:01:00.000Z") },
-    { id: "o-3", drinkId: "d-martini", menuId: "m-house", guestName: "Sam", comments: null, asMocktail: false, status: "requested", requestedAt: new Date("2026-12-21T19:00:00.000Z"), completedAt: null },
+    { id: "o-1", drinkId: "d-martini", menuId: "m-house", guestName: "=Alex", comments: "no olive,\nplease", asMocktail: false, status: "served", requestedAt: new Date("2026-12-20T20:00:00.000Z"), completedAt: new Date("2026-12-20T20:05:00.000Z"), clearedAt: new Date("2026-12-20T23:30:00.000Z") },
+    { id: "o-2", drinkId: "d-martini", menuId: "m-house", guestName: null, comments: null, asMocktail: true, status: "cancelled", requestedAt: new Date("2026-12-20T21:00:00.000Z"), completedAt: new Date("2026-12-20T21:01:00.000Z"), clearedAt: null },
+    { id: "o-3", drinkId: "d-martini", menuId: "m-house", guestName: "Sam", comments: null, asMocktail: false, status: "requested", requestedAt: new Date("2026-12-21T19:00:00.000Z"), completedAt: null, clearedAt: null },
   );
 });
 

@@ -21,12 +21,12 @@ import {
 } from "@shared/schema";
 import { foreignKeyViolation, isUniqueViolation } from "./errors";
 import { db } from "./db";
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { eq, and, sql, inArray, isNull } from "drizzle-orm";
 import { withTransaction } from "./transactions";
 import { OPEN_ORDER_STATUSES, statusesThatCanBecome } from "@shared/orderStatus";
 import { StorageError } from "./errors";
 import { copySlugCandidate, retryOnSlugClash } from "./menu-copy";
-import { completionFields, mocktailProblem, mocktailRefusal } from "./order-rules";
+import { clearedFields, completionFields, mocktailProblem, mocktailRefusal } from "./order-rules";
 import type { RestoredOrder } from "./csv-restore";
 
 export interface IStorage {
@@ -68,7 +68,8 @@ export interface IStorage {
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
   updateOrderDetails(id: string, data: { guestName?: string | null; comments?: string | null; asMocktail?: boolean }): Promise<Order | undefined>;
   batchUpdateOrderStatus(orderIds: string[], status: string): Promise<number>;
-  deleteServedOrders(): Promise<number>;
+  // Hides served orders (sets clearedAt) and keeps the rows. Returns how many.
+  clearServedOrders(): Promise<number>;
   
   // Analytics operations
   getDrinkAnalytics(menuId?: string): Promise<DrinkAnalytics[]>;
@@ -220,6 +221,7 @@ export class DatabaseStorage implements IStorage {
         status: orders.status,
         requestedAt: orders.requestedAt,
         completedAt: orders.completedAt,
+        clearedAt: orders.clearedAt,
         drinkName: drinks.name,
       })
       .from(orders)
@@ -656,7 +658,9 @@ export class DatabaseStorage implements IStorage {
 
   async getOrdersByIds(ids: string[]): Promise<Order[]> {
     if (ids.length === 0) return [];
-    return await db.select().from(orders).where(inArray(orders.id, ids));
+    // A cleared order is gone as far as a guest's status check goes, as it
+    // was when clearing deleted the row.
+    return await db.select().from(orders).where(and(inArray(orders.id, ids), isNull(orders.clearedAt)));
   }
 
   async getOrderQueue(): Promise<OrderWithDrink[]> {
@@ -671,6 +675,7 @@ export class DatabaseStorage implements IStorage {
         status: orders.status,
         requestedAt: orders.requestedAt,
         completedAt: orders.completedAt,
+        clearedAt: orders.clearedAt,
         drinkName: drinks.name,
         drinkSection: drinks.section,
         drinkRecipe: drinks.recipe,
@@ -686,7 +691,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(orders)
       .innerJoin(drinks, eq(orders.drinkId, drinks.id))
-      .where(inArray(orders.status, ["requested", "in_progress"]))
+      .where(and(inArray(orders.status, ["requested", "in_progress"]), isNull(orders.clearedAt)))
       .orderBy(orders.requestedAt);
 
     // Map to ensure drinkRecipe is never null (provide fallback)
@@ -789,16 +794,15 @@ export class DatabaseStorage implements IStorage {
     return updated.length;
   }
 
-  async deleteServedOrders(): Promise<number> {
-    const servedOrders = await db
-      .select({ id: orders.id })
-      .from(orders)
-      .where(eq(orders.status, "served"));
-    
-    if (servedOrders.length === 0) return 0;
-    
-    await db.delete(orders).where(eq(orders.status, "served"));
-    return servedOrders.length;
+  async clearServedOrders(): Promise<number> {
+    // One statement, so the number reported is the number hidden. Nothing is
+    // deleted: analytics and the export count these rows.
+    const cleared = await db
+      .update(orders)
+      .set(clearedFields())
+      .where(and(eq(orders.status, "served"), isNull(orders.clearedAt)))
+      .returning({ id: orders.id });
+    return cleared.length;
   }
 
   async getDrinkAnalytics(menuId?: string): Promise<DrinkAnalytics[]> {
